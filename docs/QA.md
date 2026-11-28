@@ -93,3 +93,29 @@
   - Parpadeo rojo a 2 Hz y badge ⚠ en alertas; tinte gris y badge ⚡ en apagones.
   - Rechazo de acción inválida: sacudida horizontal ±3 px, contorno rojo durante 0.25 s y SFX procedural `error`.
   - Resaltado frontal dinámico: pasa de cian a gris cuando `canInteract` es falso.
+
+## 5. Fase 9 — Configuración, Banderas y MEC-08: NPC Torpes
+
+- [x] **Configuración `application.properties` (T-56, T-57)**: Esquema validado al 100 % en `AppConfig.test.ts`; todas las constantes migradas conservan su valor exacto (`constants.test.ts`); error en `.properties` mostrado en `BootScene`.
+- [x] **Banderas y Opciones (T-58, T-59)**: Jerarquía padre ∧ hijo, persistencia en `localStorage` (`FeatureStore`) y prioridad URL > storage > perfil > base verificadas (`features.test.ts`); `OptionsScene` y chips en `LevelSelectScene` integrados.
+- [x] **Contrato NPC y Nivel 4 (T-60)**: `nivel-4` ("Hora de Visitas") validado en `levels.test.ts`; `resolveLevelFeatures()` filtra por sub-bandera y escala en 1P y 3–4P (`levelFeatures.test.ts`).
+- [x] **FSM `NpcBrain` y acciones (T-61, T-62, T-63)**: Transiciones, cancelación, apagón, doble atasco, acciones del becario/visitante, supervisión y límite de charcos verificados en `NpcBrain.test.ts` y `NpcActions.test.ts` (131 tests pasando).
+- [x] **Integración en `GameScene` (T-64)**: `NpcView`, barra punteada en `WorldProgressBar` y `NpcDirector` condicional (solo si `npcs.length > 0`).
+- [ ] **Prueba manual en navegador (T-65)**: Jugar Nivel 4 con 1, 2 y 4 jugadores y combinaciones `?flags=none` / `?flags=npcs,-npcs.visitante` / `?flags=npcs` antes de pasar `feature.npcs.enabled=true` en `application.properties`.
+
+## 6. Fase 10 — MEC-09: Deterioro con el tiempo
+
+- [x] **Contrato, `residuo` y celdas `H`/`Z` (T-66)**: `DecaySpec`, `config/decay.ts`, `ItemType` `'residuo'`, texturas `station-H`/`station-Z`/`item-residuo` y `resolveLevelFeatures().decay` verificados (`levelFeatures.test.ts`).
+- [x] **Frescura de ítems y `DecaySystem` (T-67, T-69)**: `Freshness.ts` y `DecaySystem.ts` verificados (`Freshness.test.ts`, `DecaySystem.test.ts`), multiplicador `0` en nevera `H`, conversión a `residuo`/`instrumental_sucio` y `toquetear` con `decay.items`.
+- [x] **Nevera `H`, Contenedor `Z` y rechazo de `residuo` (T-68)**: `Fridge`, `TrashBin` (rechaza `desfibrilador`) y `Bed` (rechaza `residuo`) verificados (`FridgeAndTrash.test.ts`).
+- [x] **Visual de frescura (T-70)**: `FreshnessBadge.ts` integrado en `StationView` y `Player` (anillo de frescura, tinte, líneas de olor, moscas, parpadeo).
+- [x] **Camas muy sucias y charcos extensibles (T-71, T-72)**: `Bed.tickDirty` (`Bed.test.ts`) y `SpillSpreadPlanner` (`SpillSpreadPlanner.test.ts`) integrados en `GameScene` detrás de `decay.beds` y `decay.spills`.
+- [x] **Nivel 5 "Ola de Calor" (T-73)**: `nivel-5` registrado en `LEVELS` y validado en `levels.test.ts`.
+- [ ] **Prueba manual en navegador (T-73)**: Jugar Nivel 5 con 1, 2 y 4 jugadores y combinaciones `?flags=none` / `?flags=decay,-decay.beds,-decay.spills` / `?flags=all` antes de pasar `feature.decay.enabled=true` en `application.properties`.
+
+## 7. Fase 11 — MEC-10: Movimiento del escenario
+
+- [x] **Contrato móvil y validación (T-74)**: `MovingPlatformSpec`, `AutoGateSpec`, `resolveLevelFeatures().movingStage` y validación en `LevelLoader.ts`.
+- [x] **Cintas transportadoras, plataformas móviles y puertas automáticas (T-75, T-76, T-77, T-78)**: `ConveyorBelt.ts`, `MovingPlatform.ts` y `AutoGateDirector.ts` verificados en `MovingStage.test.ts` e integrados en `GameScene.ts` con respawn de foso `_`.
+- [x] **Nivel 6 "Pasillo Exprés" (T-79)**: `nivel-6` registrado en `LEVELS` y validado en `levels.test.ts`.
+- [ ] **Prueba manual en navegador (T-80)**: Jugar Nivel 6 con 1, 2 y 4 jugadores y combinaciones `?flags=none` / `?flags=movingStage,-movingStage.platforms` / `?flags=movingStage` antes de pasar `feature.moving-stage.enabled=true` en `application.properties`.

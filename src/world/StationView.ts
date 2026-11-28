@@ -5,6 +5,7 @@ import type { Interactable } from './Interactable';
 import type { VisualState, VisualStateProvider } from './VisualState';
 import { WorldProgressBar } from '../core/WorldProgressBar';
 import { getSound } from '../core/services';
+import { FreshnessBadge } from '../items/FreshnessBadge';
 
 /**
  * Renderizador Phaser genérico para interactuables y estaciones (T-43).
@@ -21,6 +22,7 @@ export class StationView {
   public readonly progressBar: WorldProgressBar;
   public readonly itemContainer: Phaser.GameObjects.Container;
   public readonly itemSprite: Phaser.GameObjects.Image;
+  private readonly freshnessBadge: FreshnessBadge;
   public readonly shadowGraphics: Phaser.GameObjects.Graphics;
 
   public readonly slotImages: Phaser.GameObjects.Image[] = [];
@@ -71,6 +73,7 @@ export class StationView {
 
     this.itemSprite = scene.add.image(0, 0, 'item-gasas').setDisplaySize(36, 36);
     this.itemContainer.add(this.itemSprite);
+    this.freshnessBadge = new FreshnessBadge(scene, this.itemContainer);
 
     // 3. Ranuras multi-ítem para estaciones como la Mesa Quirúrgica Q
     const slot1 = scene.add.image(x - 14, y - 6, 'item-gasas').setDisplaySize(22, 22).setDepth(12).setVisible(false);
@@ -163,6 +166,9 @@ export class StationView {
       }
       this.prevItemType = currentItem;
     }
+
+    // Actualizar anillo/tinte de frescura (T-70)
+    this.freshnessBadge.update(deltaSec, state.item?.freshness, this.itemSprite);
 
     // 3. Multi-slot visual (para Q)
     if (state.slots && state.slots.length > 0 && !state.item) {
@@ -316,6 +322,7 @@ export class StationView {
     this.progressBar.destroy();
     this.itemContainer.destroy();
     this.slotImages.forEach((img) => img.destroy());
+    this.freshnessBadge.destroy();
     this.badgeText.destroy();
     this.workersText.destroy();
     this.borderGraphics.destroy();

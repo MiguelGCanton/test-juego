@@ -238,10 +238,11 @@ export class Stretcher extends Phaser.GameObjects.Container {
     }
 
     // 4. Clampear límites de la camilla al área de juego
+    const worldRight = this.scene.physics.world.bounds.right || GAME_WIDTH;
     if (this.y < HUD_HEIGHT + TILE_SIZE / 2) this.y = HUD_HEIGHT + TILE_SIZE / 2;
     if (this.y > GAME_HEIGHT - TILE_SIZE / 2) this.y = GAME_HEIGHT - TILE_SIZE / 2;
     if (this.x < TILE_SIZE) this.x = TILE_SIZE;
-    if (this.x > GAME_WIDTH - TILE_SIZE) this.x = GAME_WIDTH - TILE_SIZE;
+    if (this.x > worldRight - TILE_SIZE) this.x = worldRight - TILE_SIZE;
 
     // 5. Actualizar paciencia del paciente
     if (this.patient) {

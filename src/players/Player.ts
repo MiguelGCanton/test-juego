@@ -10,6 +10,7 @@ import {
   TILE_SIZE,
 } from '../config/constants';
 import type { InputFrame } from '../input/types';
+import { FreshnessBadge } from '../items/FreshnessBadge';
 import type { Item } from '../items/Item';
 import type { PlayerSlot } from './Roster';
 import { getSound } from '../core/services';
@@ -38,7 +39,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   // Estado de Resbalón por charco (T-28)
   public slipTimer = 0;
+  public slipCooldown = 0;
   public slipVector = { x: 0, y: 1 };
+  public isFallingInVoid = false;
 
   // Estado de transporte de ítems (T-08)
   public carriedItem: Item | null = null;
@@ -48,6 +51,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private readonly pointerIndicator: Phaser.GameObjects.Arc;
   private readonly cooldownBar: Phaser.GameObjects.Graphics;
   private readonly carriedIcon: Phaser.GameObjects.Image;
+  private readonly freshnessBadge: FreshnessBadge;
 
   constructor(scene: Phaser.Scene, x: number, y: number, slot: PlayerSlot) {
     const texKey = `player-${slot.index + 1}`;
@@ -74,7 +78,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       fontStyle: 'bold',
       stroke: '#000000',
       strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(12);
+  }).setOrigin(0.5).setDepth(12);
 
     // Indicador visual de dirección (punto frontal)
     this.pointerIndicator = scene.add.circle(x, y + 20, 4, 0xffffff).setDepth(11);
@@ -87,6 +91,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       .setScale(0.85)
       .setDepth(13)
       .setVisible(false);
+    this.freshnessBadge = new FreshnessBadge(scene, undefined, 15);
   }
 
   /**
@@ -99,15 +104,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // Si el ítem es pesado (p. ej. desfibrilador), reduce velocidad
     if (item.definition.isHeavy) {
       this.speedMultiplier = 0.7;
-    } else {
+  } else {
       this.speedMultiplier = 1.0;
-    }
+  }
 
     // Actualizar icono visual
     const tex = item.textureKey;
     if (this.scene.textures.exists(tex)) {
       this.carriedIcon.setTexture(tex);
-    }
+  }
     this.carriedIcon.setVisible(true);
     getSound(this.scene)?.playPickup();
     return true;
@@ -135,7 +140,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * Si está haciendo dash, es inmune.
    */
   public slip(durationSec = 0.6): boolean {
-    if (this.dashTimer > 0 || this.slipTimer > 0) return false;
+    if (this.dashTimer > 0 || this.slipTimer > 0 || this.slipCooldown > 0 || this.isFallingInVoid) return false;
     this.slipTimer = durationSec;
     this.slipVector = { x: this.facing.x, y: this.facing.y };
     this.drop();
@@ -152,23 +157,37 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     const deltaSec = delta / 1000;
 
+    if (this.isFallingInVoid) {
+      body.setVelocity(0, 0);
+      this.label.setPosition(this.x, this.y - 28);
+      this.pointerIndicator.setPosition(this.x, this.y);
+      return;
+    }
+
+    if (this.slipCooldown > 0) {
+      this.slipCooldown = Math.max(0, this.slipCooldown - deltaSec);
+    }
+
     // Actualizar temporizadores de Resbalón (T-28)
     if (this.slipTimer > 0) {
       this.slipTimer = Math.max(0, this.slipTimer - deltaSec);
+      if (this.slipTimer === 0) {
+        this.slipCooldown = 0.8;
+      }
       const slipSpeed = PLAYER_SPEED * 1.3;
       body.setVelocity(this.slipVector.x * slipSpeed, this.slipVector.y * slipSpeed);
       this.label.setPosition(this.x, this.y - 28);
       this.pointerIndicator.setPosition(this.x + this.facing.x * 20, this.y + this.facing.y * 20);
       return;
-    }
+  }
 
     // Actualizar temporizadores de Dash
     if (this.dashCooldown > 0) {
       this.dashCooldown = Math.max(0, this.dashCooldown - deltaSec);
-    }
+  }
     if (this.dashTimer > 0) {
       this.dashTimer = Math.max(0, this.dashTimer - deltaSec);
-    }
+  }
 
     const moveX = input.moveX;
     const moveY = input.moveY;
@@ -179,12 +198,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.facing = moveX > 0
           ? { x: 1, y: 0, dir: 'right' }
           : { x: -1, y: 0, dir: 'left' };
-      } else {
+    } else {
         this.facing = moveY > 0
           ? { x: 0, y: 1, dir: 'down' }
           : { x: 0, y: -1, dir: 'up' };
-      }
     }
+  }
 
     // Iniciar Dash si se pulsa el botón y no está en cooldown
     if (input.dashPressed && this.canDash && this.dashCooldown <= 0) {
@@ -194,9 +213,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const len = Math.hypot(moveX, moveY);
       if (len > 0.1) {
         this.dashVector = { x: moveX / len, y: moveY / len };
-      } else {
+    } else {
         this.dashVector = { x: this.facing.x, y: this.facing.y };
-      }
+    }
 
       getSound(this.scene)?.playDash();
 
@@ -204,37 +223,37 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.setAlpha(0.6);
       this.scene.time.delayedCall(DASH_DURATION_SEC * 1000, () => {
         if (this.active) this.setAlpha(1);
-      });
-    }
+    });
+  }
 
     // Aplicar velocidad física
     if (this.dashTimer > 0) {
       const dashSpeed = PLAYER_SPEED * DASH_SPEED_MULTIPLIER * this.speedMultiplier;
       body.setVelocity(this.dashVector.x * dashSpeed, this.dashVector.y * dashSpeed);
-    } else {
+  } else {
       const len = Math.hypot(moveX, moveY);
       if (len > 0.05) {
         const currentSpeed = PLAYER_SPEED * this.speedMultiplier;
         const vx = (moveX / Math.max(1, len)) * currentSpeed;
         const vy = (moveY / Math.max(1, len)) * currentSpeed;
         body.setVelocity(vx, vy);
-      } else {
+    } else {
         body.setVelocity(0, 0);
-      }
     }
+  }
 
     // Clamp vertical para no entrar a la zona de HUD
     if (this.y < HUD_HEIGHT + TILE_SIZE / 2) {
       this.y = HUD_HEIGHT + TILE_SIZE / 2;
-    }
+  }
     if (this.y > GAME_HEIGHT - TILE_SIZE / 2) {
       this.y = GAME_HEIGHT - TILE_SIZE / 2;
-    }
+  }
+    const worldRight = this.scene.physics.world.bounds.right || GAME_WIDTH;
     if (this.x < TILE_SIZE / 2) {
       this.x = TILE_SIZE / 2;
-    }
-    if (this.x > GAME_WIDTH - TILE_SIZE / 2) {
-      this.x = GAME_WIDTH - TILE_SIZE / 2;
+    } else if (this.x > worldRight - TILE_SIZE / 2) {
+      this.x = worldRight - TILE_SIZE / 2;
     }
 
     // Actualizar posición de la etiqueta, el indicador frontal y el icono transportado
@@ -245,6 +264,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     );
     if (this.carriedItem) {
       this.carriedIcon.setPosition(this.x, this.y - 20);
+      this.carriedIcon.setTexture(this.carriedItem.textureKey);
+      this.freshnessBadge.update(deltaSec, this.carriedItem.freshness?.ratio, this.carriedIcon, this.x, this.y - 20);
+    } else {
+      this.freshnessBadge.update(deltaSec, undefined, this.carriedIcon, this.x, this.y - 20);
     }
 
     // Dibujar indicador visual de cooldown del dash
@@ -267,7 +290,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const progress = 1 - this.dashCooldown / DASH_COOLDOWN_SEC;
       this.cooldownBar.fillStyle(0x2ec4b6, 0.9);
       this.cooldownBar.fillRect(barX, barY, barW * progress, barH);
-    }
+  }
   }
 
   public override destroy(fromScene?: boolean): void {
@@ -275,6 +298,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.pointerIndicator.destroy();
     this.cooldownBar.destroy();
     this.carriedIcon.destroy();
+    this.freshnessBadge.destroy();
     super.destroy(fromScene);
   }
 }

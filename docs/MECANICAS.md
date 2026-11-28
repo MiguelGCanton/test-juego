@@ -116,7 +116,7 @@ Equivalencias con Overcooked: pedido = paciente · ingredientes = gasas/viales/e
 
 # Expansión — Fases 7 a 10 (solo diseño)
 
-> Diseño de las mecánicas MEC-06…MEC-09. Tareas en [TAREAS.md](TAREAS.md) (T-36…T-48 Fase 7; T-49+ futuras). Decisiones DEC-019…DEC-023 en [DECISIONES.md](DECISIONES.md).
+> Diseño de las mecánicas MEC-06…MEC-13 y las banderas FF. Tareas en [TAREAS.md](TAREAS.md) (T-36…T-48 Fase 7; T-49…T-55 Fase 8; T-56…T-65 Fase 9; T-66…T-73 Fase 10; T-74…T-80 Fase 11; T-80b…T-87 Fase 12; T-88…T-92 Fase 13; T-93…T-99 Fase 14). Configuración en [CONFIGURACION.md](CONFIGURACION.md). Decisiones DEC-019…DEC-044 en [DECISIONES.md](DECISIONES.md).
 > Principio común: **lógica pura sin Phaser** (testeable) + **vista Phaser** que solo dibuja el estado.
 
 ## MEC-06 · Estado visual de objetos (Fase 7)
@@ -215,6 +215,47 @@ interface MapPhaseSpec {
 
 **Criterios:** el aviso se ve antes de cada cambio; nadie queda atrapado dentro de una pared; las estaciones nuevas funcionan igual que las originales; los pacientes rodean las mamparas.
 
+## FF · Banderas de funcionalidades (Fase 9)
+**Objetivo:** poder activar o desactivar por separado todo lo que se añade desde la Fase 9 (para probar, comparar balance o aislar errores) sin tocar los datos de nivel. Las banderas viven en `src/config/application.properties` junto al resto de variables de configuración ([CONFIGURACION.md](CONFIGURACION.md)).
+
+### Banderas
+| Id corto | Clave en `application.properties` | Padre | Controla | Base / perfil dev |
+|---|---|---|---|---|
+| `npcs` | `feature.npcs.enabled` | — | Todos los NPC (MEC-08) | `false` hasta cerrar T-65 / `true` |
+| `npcs.becario` | `feature.npcs.becario.enabled` | `npcs` | Becario | `true` |
+| `npcs.visitante` | `feature.npcs.visitante.enabled` | `npcs` | Visitante | `true` |
+| `decay` | `feature.decay.enabled` | — | Todo el deterioro (MEC-09) | `false` hasta cerrar T-73 / `true` |
+| `decay.items` | `feature.decay.items.enabled` | `decay` | Ítems perecederos, `residuo`, frescura visual | `true` |
+| `decay.beds` | `feature.decay.beds.enabled` | `decay` | Camas que empeoran / `muy_sucia` | `true` |
+| `decay.spills` | `feature.decay.spills.enabled` | `decay` | Charcos que se extienden | `true` |
+| `movingStage` | `feature.moving-stage.enabled` | — | Todo el movimiento del escenario (MEC-10) | `false` hasta cerrar T-80 / `true` |
+| `movingStage.conveyors` | `feature.moving-stage.conveyors.enabled` | `movingStage` | Cintas transportadoras (`>`, `<`, `^`, `v`) | `true` |
+| `movingStage.platforms` | `feature.moving-stage.platforms.enabled` | `movingStage` | Plataformas móviles (`=`) y foso (`_`) | `true` |
+| `movingStage.gates` | `feature.moving-stage.gates.enabled` | `movingStage` | Puertas automáticas (`|`) | `true` |
+| `crazy` | `feature.crazy.enabled` | — | Todas las habilidades y eventos locos (MEC-11) | `false` hasta cerrar T-87 / `true` |
+| `crazy.throw` | `feature.crazy.throw.enabled` | `crazy` | Lanzar ítems y pases al vuelo | `true` |
+| `crazy.powerups` | `feature.crazy.powerups.enabled` | `crazy` | Máquina `Y` de cápsulas locas (turbo, imán, etc.) | `true` |
+| `crazy.mutators` | `feature.crazy.mutators.enabled` | `crazy` | Turnos locos globales (suelo encerado, hora punta, cambio) | `true` |
+| `teleporters` | `feature.teleporters.enabled` | — | Portales `O` (MEC-12) | `false` hasta cerrar T-92 / `true` |
+| `combo` | `feature.combo.enabled` | — | Multiplicador de combo por altas seguidas (MEC-12) | `true` |
+| `orderCards` | `feature.order-cards.enabled` | — | Tarjetas de pedido paso a paso estilo Overcooked (MEC-11) | `false` hasta cerrar T-87 / `true` |
+| `mods` | `feature.mods.enabled` | — | Modificadores y gadgets inspirados en mods (MEC-13) | `false` hasta cerrar T-99 / `true` |
+| `mods.endless` | `feature.mods.endless.enabled` | `mods` | Modo Turno Infinito (sin tiempo, vidas, dificultad creciente) | `false` |
+| `mods.practice` | `feature.mods.practice.enabled` | `mods` | Modo Práctica (paciencia congelada, sin eventos) | `false` |
+| `mods.gadgets` | `feature.mods.gadgets.enabled` | `mods` | Tubos neumáticos `V` y Botón de Pánico `S` | `true` |
+| `mods.wind` | `feature.mods.wind.enabled` | `mods` | Ráfagas de viento e inversión de cintas | `true` |
+
+### Reglas
+- **Efectiva = bandera ∧ padre ∧ el nivel lo declara.** El padre se deduce del prefijo de la clave. Las banderas solo *quitan*: un nivel sin `npcs`/`decay` no gana NPC ni deterioro aunque la bandera esté activa.
+- **Prioridad:** `application.properties` < `application-<perfil>.properties` < `localStorage` (`codigo-caos:flags`, desde Opciones) < URL `?flags=npcs,-decay.beds` (también `all` / `none`).
+- **Snapshot por nivel:** se leen al empezar el nivel y no cambian durante la partida (sin estados a medias).
+- **Punto único de lectura:** `resolveLevelFeatures(level, flags, playerCount)` devuelve `{ npcs: NpcSpec[]; decay: DecaySpec | null }` ya filtrado y escalado. Los sistemas no consultan banderas por su cuenta.
+- **Garantía de regresión:** con todo apagado el juego se comporta exactamente como al cerrar la Fase 8; ningún sistema nuevo se instancia.
+- **Degradación de estaciones nuevas:** `H` sin `decay.items` = encimera normal; `Z` siempre destruye ítems. `toquetear` sin `decay.items` hace desaparecer `venda`/`jeringa` (no crea `residuo`).
+
+### UI
+`MenuScene` → **Opciones → Funciones experimentales**: lista agrupada por fase; los hijos se muestran atenuados si el padre está apagado; "Restablecer" vuelve a los valores del `.properties`; aviso "Anulado por URL" cuando la query los fija. `LevelSelectScene` muestra chips `NPC` / `Deterioro` por nivel, tachados si su bandera está apagada.
+
 ## MEC-08 · NPC torpes (Fase 9)
 **Objetivo de diseño:** personajes no jugadores que hacen cosas *a medias* o *estropean* cosas, para generar caos que se puede leer y reaccionar a tiempo.
 
@@ -239,6 +280,13 @@ interface NpcSpec { kind: NpcKind; enterAtSec: number; actionEverySec: readonly 
 // LevelData.npcs?: readonly NpcSpec[]
 ```
 Escalado: 1 jugador → solo el primer NPC de la lista e intervalos ×1.3; 3–4 jugadores → intervalos ×0.85.
+Banderas: `npcs` (padre), `npcs.becario`, `npcs.visitante`. Valores ajustables: `npc.*` en `application.properties`. Nivel de estreno: **Nivel 4 "Hora de Visitas"** ([NIVELES.md](NIVELES.md)).
+
+**Detalles de implementación (fijados en el diseño de tareas):**
+- El becario deja la estación en `paused` con el progreso alcanzado; cualquier jugador la puede terminar normalmente.
+- Si no hay objetivo válido para ninguna acción, el NPC espera 1 s y vuelve a elegir. Dos atascos seguidos → sale por `E`.
+- El NPC cuenta como objetivo frontal: `use`/`grab` frente a él tiene prioridad sobre la estación que haya detrás.
+- Puntos: supervisar +20 (`NPC_SUPERVISE_BONUS`); acompañar no da puntos (el premio es evitar el estropicio).
 
 **Criterios:** cada acción se avisa antes de ejecutarse; todas se pueden interrumpir; supervisar y acompañar funcionan; un NPC nunca bloquea el nivel (si se atasca 5 s, vuelve a elegir acción o sale).
 
@@ -273,14 +321,138 @@ Solo los **preparados** caducan; los materiales en bruto (gasas, vial, sábanas,
 ### Nuevas estaciones
 | Char | Elemento | Regla |
 |---|---|---|
-| `Z` | Contenedor de residuos | `grab` con cualquier ítem → lo destruye (tapa que se abre). |
-| `H` | Nevera | Encimera de 1 ítem con deterioro ×0; el icono se ve escarchado. |
+| `Z` | Contenedor de residuos | `grab` con cualquier ítem → lo destruye (tapa que se abre). Rechaza el `desfibrilador` (hay que devolverlo a `F`). |
+| `H` | Nevera | Encimera de 1 ítem con deterioro ×0; el icono se ve escarchado. Sin `decay.items` se comporta como `C`. |
 
 ### Datos
 ```ts
 interface DecaySpec { items: boolean; dirtyBeds: boolean; spillSpread: boolean }
 // LevelData.decay?: DecaySpec   (ausente = sin deterioro)
-// config/decay.ts: vidas útiles, umbrales de etapa y multiplicadores
+// Vidas útiles, umbrales y multiplicadores: claves decay.* de application.properties (config/decay.ts es su vista tipada)
+// Efectivo: items ∧ decay.items, dirtyBeds ∧ decay.beds, spillSpread ∧ decay.spills (todo ∧ decay)
 ```
+Escalado: 1 jugador → vidas útiles ×1.25. Banderas: `decay` (padre), `decay.items`, `decay.beds`, `decay.spills`. Valores ajustables: `decay.*` en `application.properties`. Nivel de estreno: **Nivel 5 "Ola de Calor"** ([NIVELES.md](NIVELES.md)).
+
+**Detalles de implementación:** la frescura viaja con el ítem (no se reinicia al cambiar de encimera/jugador); el instrumental que sale del autoclave arranca con vida completa; los charcos derivados no se extienden a su vez; la extensión elige vecina libre en orden fijo N/E/S/O (determinista y testeable).
 
 **Criterios:** cada ítem perecedero muestra su frescura de forma continua; al caducar cambia de ítem; la cama rechaza residuos; la nevera pausa el deterioro; camas y charcos empeoran de forma visible.
+
+
+## MEC-10 · Movimiento del escenario (Fase 11)
+**Objetivo de diseño:** que el propio hospital se mueva (como los niveles de cintas, balsas y muros móviles de Overcooked) y obligue a coordinar entregas, tiempos de cruce y uso del dash.
+
+### Elementos del escenario
+| Char | Elemento | Regla |
+|---|---|---|
+| `>` `<` `^` `v` | Cinta transportadora | Empuja a jugadores, camilla, pacientes, NPCs e ítems en el suelo a `moving-stage.conveyor.speed` (90 px/s) en su dirección. Animación de flechas deslizantes. |
+| `=` | Plataforma móvil | Isla de `w×h` celdas que se desliza entre `stops` (`speed` 80 px/s, `pauseAtStopSec` 2 s, `pingpong` o `loop`). Arrastra encima a jugadores, camilla, NPCs e **incluso estaciones** montadas sobre ella (`K`/`J`). |
+| `_` | Foso / vacío | No transitable salvo cuando una plataforma `=` lo cubre. Si un jugador cae al vacío, reaparece tras `moving-stage.void.respawn-sec` (1.5 s) en el spawn libre más cercano; los ítems consumibles se pierden y el `desfibrilador` vuelve a `F`. La camilla frena en el borde si no hay plataforma. |
+| `|` | Puerta automática | Alterna abierta/cerrada según ciclo (`openSec`, `closedSec`, `warnSec` 2 s de parpadeo previo). Cerrada bloquea como pared; si un jugador queda encima al cerrar, se empuja a la celda libre más cercana (si es la camilla, el cierre se aplaza). |
+
+### Datos
+```ts
+interface MovingPlatformSpec {
+  id: string;
+  origin: { col: number; row: number };
+  size: { w: number; h: number };
+  stops: readonly { col: number; row: number }[];
+  speedPxPerSec: number;
+  pauseAtStopSec: number;
+  mode: 'pingpong' | 'loop';
+}
+interface AutoGateSpec {
+  id: string;
+  cells: readonly { col: number; row: number }[];
+  openSec: number;
+  closedSec: number;
+  warnSec: number;
+  startOpen?: boolean;
+}
+// LevelData.movingPlatforms?: readonly MovingPlatformSpec[]
+// LevelData.autoGates?: readonly AutoGateSpec[]
+```
+**Degradación con banderas apagadas:** sin `movingStage.conveyors` / `platforms` / `gates`, las celdas `>`, `<`, `^`, `v`, `=`, `_`, `|` se comportan como suelo `.` normal.
+Banderas: `movingStage` (padre) y sus tres hijas. Nivel de estreno: **Nivel 6 "Pasillo Exprés"** ([NIVELES.md](NIVELES.md)).
+
+**Criterios:** las cintas empujan de forma suave sin atascar en esquinas; las plataformas transportan jugadores, camilla y estaciones sin desincronizarse; ninguna entidad queda atrapada en puertas automáticas; el vacío no permite softlock.
+
+---
+
+## MEC-11 · Habilidades locas y cápsulas experimentales (Fase 12)
+**Objetivo de diseño:** añadir caos divertido, pases cooperativos por el aire y efectos temporales absurdos sin añadir botones nuevos al mando, además de **tarjetas de pedido paso a paso** estilo Overcooked para que el orden de tratamiento siempre sea claro.
+
+### 0. Tarjetas de pedido paso a paso (`orderCards`)
+- **En el HUD (arriba):** cada paciente activo muestra una tarjeta estilo Overcooked con:
+  1. Cabecera con color de severidad, cama asignada (o `Camilla`) y barra de paciencia.
+  2. **Cadena ordenada de pasos** separados por `→` (estación + ítem):
+     - `herida`: `R` → `G→K (Venda)` → `B (Tratar)`
+     - `fiebre`: `R` → `P→J (Jeringa)` → `B (Tratar)`
+     - `fractura`: `T (Camilla)` → `X (Rayos X)` → `B` → `G→K (Venda)` → `B (Tratar)`
+     - `cirugia`: `T (Camilla)` → `N + L→A (Estéril)` → `Q (Operar)` → `E (Alta)`
+  3. **Estado en vivo por paso:** pasos completados en verde (`✔`), **paso actual resaltado** (borde blanco/amarillo pulsante) y pasos futuros atenuados.
+- **En el mundo:** sobre el paciente o su cama se muestra un mini-icono con **el siguiente paso inmediato** (p. ej. icono de `X`, `venda` o `camilla`).
+
+### 1. Lanzar ítems (`crazy.throw`)
+- **Control:** mantener `grab` ≥ `crazy.throw.hold-sec` (0.25 s) con un ítem en las manos (aparece flecha de puntería en `facing`) y soltar para lanzarlo. Pulsación corta sigue siendo dejar/agarrar normal.
+- **Vuelo:** avanza `crazy.throw.range-cells` (4 celdas; `desfibrilador` solo 2) a `crazy.throw.speed` (480 px/s) en línea recta:
+  - Choca con **otro jugador con manos vacías** → lo **atrapa al vuelo** ("¡Pase perfecto!", +10 pts).
+  - Choca con **encimera/nevera/estación compatible vacía** → aterriza encima.
+  - Choca con el **Visitante** → lo hace tropezar (`Tropezando` 1 s) y cancela su acción.
+  - Choca con **pared** o termina su alcance → cae al suelo como ítem recogible (si cae en `_`, se pierde).
+
+### 2. Máquina de Cápsulas Locas `Y` (`crazy.powerups`)
+Cada `crazy.powerup.cooldown-sec` (18 s) genera una cápsula aleatoria (recogible con `grab` o al caminar sobre la celda adyacente si está en el suelo):
+| Cápsula | Duración | Efecto |
+|---|---|---|
+| ☕ **Turbo-Café** (`turbo`) | 8 s | Velocidad ×1.6, dash sin cooldown, estela de chispas. |
+| 🧲 **Guante Imán** (`magnet`) | 10 s | `grab` atrae ítems a 2 celdas de distancia; `use` tiene alcance de 2 celdas. |
+| ⚡ **Manos de Cirujano** (`fast_hands`) | 10 s | Procesa `K`, `J`, `L`, `R`, `A` a velocidad ×2. |
+| 🌀 **Portal de Bolsillo** (`swap`) | 1 uso | Pulsar `dash` intercambia al instante tu posición con el jugador más lejano (o con el paciente grave en 1P) con destello y sonido boing. |
+
+### 3. Turnos Locos / Mutadores globales (`crazy.mutators`)
+Eventos breves (`crazy.mutator.duration-sec` = 12 s) anunciados en el HUD con sirena cómica (`LevelData.mutators?: boolean`):
+- 🛷 **Suelo Encerado:** fricción baja durante 12 s (todos deslizan con inercia).
+- 🏃 **Hora Punta:** jugadores y NPCs a ×1.35 velocidad y estaciones ×1.5 durante 12 s.
+- 🔀 **Cambio de Turno:** todos los jugadores intercambian posiciones entre sí (en 1P teletransporta al spawn).
+
+Banderas: `crazy` (padre), `crazy.throw`, `crazy.powerups`, `crazy.mutators`. Nivel de estreno: **Nivel 7 "Ala de Gravedad Cero"** ([NIVELES.md](NIVELES.md)).
+
+**Criterios:** lanzar y atrapar al vuelo se sienten responsivos; todos los power-ups tienen icono y barra de duración sobre el jugador; los mutadores se anuncian antes y se limpian al terminar.
+
+---
+
+## MEC-12 · Teletransportes y Combo de Altas (Fase 13)
+**Objetivo de diseño:** cerrar la campaña con rutas imposibles mediante portales y premiar la coordinación en cadena.
+
+### Teletransportes `O` (`teleporters`)
+- Pares de portales `O` definidos en `LevelData.portalPairs?: readonly { a: {col,row}; b: {col,row}; color: number }[]`.
+- Al pisar `a`, teletransporta instantáneamente a `b` (y viceversa) a jugadores, ítems lanzados y NPCs. También admite la camilla si las celdas adyacentes alrededor del destino están libres.
+- Cada entidad tiene un cooldown de `teleporter.cooldown-sec` (1.5 s) tras salir para evitar bucles.
+- Sin la bandera `teleporters`, `O` es suelo `.` normal.
+
+### Cadena de Combo (`combo`)
+- Cada alta dentro de `combo.window-sec` (18 s) desde la anterior incrementa el multiplicador: `×1.0 → ×1.25 → ×1.5 → ×2.0` (máximo).
+- Si expira la ventana o se pierde un paciente, el combo vuelve a `×1.0`.
+- HUD muestra la barra de combo y cada alta en racha dispara confeti y fanfarria ascendente.
+
+Nivel de estreno: **Nivel 8 "Caos Total: Turno Imposible"** ([NIVELES.md](NIVELES.md)), que combina mapa móvil, cintas, portales `O`, cápsulas `Y`, deterioro, NPCs y emergencias.
+
+
+## MEC-13 · Modificadores de Turno y Gadgets de Mods (Fase 14)
+**Objetivo de diseño:** traer las funciones más divertidas de los mods de Overcooked y PlateUp (modos infinito y práctica, cañones/tubos de ítems entre salas, botón de pánico y viento/inversión de cintas), todo desacoplado detrás de banderas `mods.*`.
+
+### 1. Modos de Juego (`mods.endless` / `mods.practice`)
+- **Turno Infinito (`mods.endless`):** sin reloj de fin; empiezas con `mods.endless.lives` (3) corazones. Cada paciente perdido resta 1 vida; cada `mods.endless.ramp-sec` (45 s) el intervalo de pedidos baja un 10 % (hasta un mínimo de `mods.endless.min-interval-factor` = 0.5). Ganas registrando tu récord de altas y puntos.
+- **Modo Práctica (`mods.practice`):** congela la paciencia de los pacientes y desactiva eventos de caos; ideal para entrenar recetas o probar mapas grandes como el Nivel 9. Si `mods.practice` y `mods.endless` están activos a la vez, manda `mods.practice` (DEC-043).
+
+### 2. Gadgets de Escenario (`mods.gadgets`)
+| Char | Elemento | Regla |
+|---|---|---|
+| `V` | Tubo neumático (*Item Cannon*) | `grab` con un ítem lo envía al instante al extremo destino definido en `pipePairs` (`{ from, to }`, dejando el ítem en una encimera libre o en el suelo). Rechaza el `desfibrilador` (DEC-044). |
+| `S` | Botón de pánico | `use` (0.3 s) congela la paciencia de todos los pacientes y detiene a los NPCs durante `mods.panic.freeze-sec` (8 s), con sirena azul. Enfriamiento global de `mods.panic.cooldown-sec` (35 s) con barra de recarga. |
+
+### 3. Caos Ambiental (`mods.wind`)
+- **Ráfagas de viento:** cada `mods.wind.interval-sec` (30 s) y durante `mods.wind.duration-sec` (6 s), sopla viento en una dirección aleatoria (N/S/E/O) tras `mods.wind.warn-sec` (2 s) de flechas en pantalla. Empuja a jugadores (`mods.wind.force` = 75 px/s) y desvía ítems lanzados.
+- **Inversión de cintas:** al terminar una ráfaga de viento en niveles con cintas, las cintas transportadoras invierten su sentido (`>` ↔ `<`, `^` ↔ `v`) durante ese ciclo.
+
+Banderas: `mods` (padre) y sus hijas. Nivel de estreno: **Nivel 10 "Hospital Modded: Tubos y Viento"** ([NIVELES.md](NIVELES.md)).

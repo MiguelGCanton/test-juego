@@ -106,6 +106,10 @@ export class PatientSpawner {
     if (this.level.id === 'nivel-1' && this.elapsedLevelSec < 45) {
       orders = orders.filter((o) => o.recipeId !== 'fractura');
     }
+    orders = orders.filter((o) => (o.availableFromSec ?? 0) <= this.elapsedLevelSec);
+    if (orders.length === 0) {
+      orders = this.level.orders.filter((o) => (o.availableFromSec ?? 0) <= this.elapsedLevelSec);
+    }
 
     const totalWeight = orders.reduce((sum, o) => sum + o.weight, 0);
     let cumulative = 0;

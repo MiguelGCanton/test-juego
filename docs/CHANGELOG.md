@@ -2,6 +2,53 @@
 
 Formato: `fecha · autor · cambio`. Más reciente arriba.
 
+## 2026-11-28 · Antigravity (Fase 14 — diseño inspirado en mods de Overcooked/PlateUp)
+- Diseñada la **Fase 14 (MEC-13 · Mods de Turno, Tubos Neumáticos y Caos)** en `MECANICAS.md`, `TAREAS.md` (`T-93`…`T-99`), `CONFIGURACION.md` (`feature.mods.*` y `mods.*`), `NIVELES.md` (**Nivel 10 "Hospital Modded: Tubos y Viento"**, `40×10` con `theme: 'volcan'`) y `DECISIONES.md` (`DEC-043`, `DEC-044`).
+
+## 2026-11-28 · Antigravity (Diseño de Tarjetas de Pedido paso a paso — Fase 12)
+- Añadido a la **Fase 12** el diseño de **tarjetas de pedido paso a paso estilo Overcooked** (`orderCards` / `feature.order-cards.enabled`, tarea `T-80b`): cadena ordenada de pasos con `✔` en completados, paso actual resaltado y mini-icono del siguiente paso sobre el paciente.
+
+## 2026-11-18 · Antigravity (Fase 11 — implementación T-74…T-80 + Nivel 9 3 Salas)
+- Implementado MEC-10 (Movimiento del escenario) detrás de las banderas `movingStage.*`: `ConveyorBelt.ts` (`><^v`), `MovingPlatform.ts` (`=` sobre foso `_` con respawn seguro), `AutoGateDirector.ts` (`|` con aviso y aplazamiento para camilla) y texturas en `TextureFactory.ts`.
+- Registrado y validado `nivel-6` ("Pasillo Exprés").
+- Añadido soporte de niveles multi-sala (`60×10`) con cámara de seguimiento en `GameScene.ts` y creado `nivel-9` ("El Gran Atrio (3 Salas)", 3 habitaciones con atrio central tapado por 4 NPCs y mamparas/inundaciones cambiantes).
+
+## 2026-11-18 · Antigravity (Fase 10 — implementación T-66…T-73)
+- Implementado MEC-09 (Deterioro con el tiempo) detrás de las banderas `decay.*`: `DecaySpec`, `config/decay.ts`, `residuo`, texturas `station-H`/`station-Z`/`station-B-muy_sucia`/`item-residuo`.
+- Lógica pura de frescura (`Freshness.ts`, `DecaySystem.ts`), estaciones `Fridge` (`H`) y `TrashBin` (`Z`), rechazo de `residuo` en `Bed`, `FreshnessBadge.ts` en `StationView` y `Player`, y actualización de `toquetear` + SFX `warnSoft`/`blerg`.
+- Deterioro del entorno: `Bed.tickDirty` (`muy_sucia` a 40 s) y `SpillSpreadPlanner` (crecimiento y extensión N/E/S/O hasta 3 celdas por foco).
+- Registrado y validado `nivel-5` ("Ola de Calor"); checklist en `docs/QA.md`.
+
+## 2026-11-18 · Antigravity (Fase 9 — implementación T-56…T-65)
+- Implementado sistema de configuración estilo Spring Boot: `src/config/application.properties` (+ perfiles `-dev` y `-test`), parser puro `properties.ts`, esquema `configSchema.ts`, `AppConfig.ts` con validación fail-fast y pantalla de error en `BootScene`.
+- Migradas las constantes ajustables en `constants.ts` a `CONFIG` (y `arcade.debug` en `main.ts`).
+- Implementadas banderas de funcionalidades jerárquicas (`features.ts`, `FeatureStore.ts`, `REGISTRY_KEYS.features`, `resolveLevelFeatures()`), pantalla `OptionsScene` accesible desde `MenuScene` (`use`) y chips de estado en `LevelSelectScene`.
+- Implementado MEC-08 (NPC torpes): `nivel4.ts` ("Hora de Visitas"), FSM pura `NpcBrain`, acciones de becario/visitante, `NpcView` con barra punteada (`WorldProgressBar`), `NpcDirector` condicional en `GameScene` y texturas `npc-becario`/`npc-visitante`.
+- 34 archivos de test (131 tests) pasando, `tsc --noEmit` y `vite build` limpios; checklist en `docs/QA.md`.
+
+## 2026-11-18 · Antigravity (Fases 11, 12 y 13 — diseño)
+- **Fase 11 (MEC-10 Movimiento del escenario):** tareas T-74…T-80 (cintas `><^v`, plataformas móviles `=` con estaciones encima, foso `_` con respawn seguro, puertas automáticas `|` y Nivel 6 "Pasillo Exprés").
+- **Fase 12 (MEC-11 Habilidades locas):** tareas T-81…T-87 (lanzar ítems y pases al vuelo, máquina `Y` de cápsulas — Turbo-Café, Guante Imán, Manos de Cirujano, Portal de Bolsillo —, mutadores globales y Nivel 7 "Ala de Gravedad Cero").
+- **Fase 13 (MEC-12 Portales y Combo):** tareas T-88…T-92 (portales `O`, cadena de combo por altas seguidas y Nivel 8 "Caos Total: Turno Imposible").
+- Añadidas las banderas `movingStage.*`, `crazy.*`, `teleporters`, `combo` y sus claves ajustables en `docs/CONFIGURACION.md`; layouts de niveles 6–8 validados; decisiones DEC-039…DEC-042.
+
+## 2026-11-18 · Antigravity (Fases 9 y 10 — diseño)
+- Nuevo `docs/CONFIGURACION.md`: archivo `src/config/application.properties` al estilo Spring Boot con **todas** las variables ajustables (jugador, camilla, estaciones, emergencias, mapa, banderas, NPC, deterioro, depuración), perfiles `dev`/`test`, esquema tipado con validación al arrancar y anulaciones por `localStorage`/URL.
+- Diseño de **banderas de funcionalidades (FF)** en `docs/MECANICAS.md`: 7 banderas jerárquicas `feature.*` para todo lo de la Fase 9 en adelante y `resolveLevelFeatures()` como punto único de lectura. Nueva regla 6 del protocolo en `TAREAS.md`.
+- **Fase 9 (configuración + FF + MEC-08 NPC torpes):** tareas T-56…T-65 (`application.properties` y `AppConfig`, migración de constantes, banderas, opciones, contrato NPC + Nivel 4, `NpcBrain`, acciones del becario y del visitante, `NpcView`, QA).
+- **Fase 10 (MEC-09 Deterioro):** tareas T-66…T-73 (contrato + `residuo` + `H`/`Z`, frescura pura, nevera/contenedor, `DecaySystem`, visual de frescura, camas muy sucias, charcos que se extienden, Nivel 5 + QA).
+- `docs/NIVELES.md`: Nivel 4 "Hora de Visitas" y Nivel 5 "Ola de Calor" (layouts verificados: 20×10, todo alcanzable); leyenda ampliada con `W`, `~`, `H`, `Z`.
+- Decisiones DEC-028…DEC-038.
+
+## 2026-10-11 · Copilot (Fase 8 — implementación)
+- Implementadas T-49…T-55: Nivel 3 registrado, fases `W`/`~` con validación acumulada, `GridPathfinder` BFS, `MapPhaseDirector`, desbloqueo temporal de recetas, transición visual/física en caliente y velocidad reducida sobre inundación.
+- Añadidas pruebas unitarias para rutas, obstáculos, inundación, avisos, pausa y reintentos de fases.
+
+## 2026-10-11 · Copilot (Fase 8 — diseño)
+- Diseño completo de la **Fase 8 (MEC-07 · Mapa dinámico)**: siete tareas atómicas (T-49…T-55) para el contrato `MapPhaseSpec`, Nivel 3, validación de layouts acumulados, `GridPathfinder` BFS, director de fases con reloj pausado, transiciones en caliente, velocidad de inundación, estaciones creadas dinámicamente e integración QA.
+- Definidas en `docs/NIVELES.md` las tres fases temporales del Nivel 3: apertura del ala este, inundación del corredor de diagnóstico y aparición del quirófano con desbloqueo de cirugía.
+- Registradas las decisiones DEC-024…DEC-027 sobre cambios declarativos, pathfinding, aplazamiento seguro de la camilla y `StationFactory`.
+
 ## 2026-10-10 · Antigravity (Fase 7 — MEC-06 Estado visual de objetos)
 - Implementación completa de las 13 tareas (T-36..T-48) de la **Fase 7 (MEC-06 Estado visual de objetos)**:
   - **T-36:** Contrato `VisualState`, `VisualActivity`, `ProgressKind` e interfaz `VisualStateProvider` (`src/world/VisualState.ts`).

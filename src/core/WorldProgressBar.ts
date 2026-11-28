@@ -26,10 +26,10 @@ export class WorldProgressBar {
   private currentKind: ProgressKind = 'proceso';
   private isPaused = false;
 
-  constructor(scene: Phaser.Scene, x = 0, y = 0) {
+  constructor(scene: Phaser.Scene, x = 0, y = 0, options?: { dashed?: boolean }) {
     this.container = scene.add.container(x, y).setDepth(20).setVisible(false);
 
-    // Fondo oscuro con borde
+    // Fondo oscuro con borde (continuo o punteado para NPCs)
     this.bgGraphics = scene.add.graphics();
     this.bgGraphics.fillStyle(0x0a0f18, 0.85);
     this.bgGraphics.fillRoundedRect(
@@ -40,13 +40,27 @@ export class WorldProgressBar {
       2
     );
     this.bgGraphics.lineStyle(1, 0xffffff, 0.6);
-    this.bgGraphics.strokeRoundedRect(
-      -WorldProgressBar.WIDTH / 2,
-      -WorldProgressBar.HEIGHT / 2,
-      WorldProgressBar.WIDTH,
-      WorldProgressBar.HEIGHT,
-      2
-    );
+    if (options?.dashed) {
+      const left = -WorldProgressBar.WIDTH / 2;
+      const top = -WorldProgressBar.HEIGHT / 2;
+      for (let dx = 0; dx < WorldProgressBar.WIDTH; dx += 6) {
+        this.bgGraphics.lineBetween(left + dx, top, Math.min(left + dx + 3, left + WorldProgressBar.WIDTH), top);
+        this.bgGraphics.lineBetween(
+          left + dx,
+          top + WorldProgressBar.HEIGHT,
+          Math.min(left + dx + 3, left + WorldProgressBar.WIDTH),
+          top + WorldProgressBar.HEIGHT,
+        );
+      }
+    } else {
+      this.bgGraphics.strokeRoundedRect(
+        -WorldProgressBar.WIDTH / 2,
+        -WorldProgressBar.HEIGHT / 2,
+        WorldProgressBar.WIDTH,
+        WorldProgressBar.HEIGHT,
+        2
+      );
+    }
     this.container.add(this.bgGraphics);
 
     // Barra de relleno

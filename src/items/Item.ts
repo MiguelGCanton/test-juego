@@ -1,3 +1,4 @@
+import type { FreshnessState } from './Freshness';
 import { ITEM_DEFINITIONS, type ItemType, type ItemDefinition } from './ItemType';
 
 let nextItemId = 1;
@@ -8,10 +9,12 @@ let nextItemId = 1;
 export class Item {
   public readonly id: string;
   public readonly type: ItemType;
+  public freshness?: FreshnessState;
 
-  constructor(type: ItemType, id?: string) {
+  constructor(type: ItemType, id?: string, freshness?: FreshnessState) {
     this.type = type;
     this.id = id ?? `item-${type}-${nextItemId++}`;
+    this.freshness = freshness;
   }
 
   public get definition(): ItemDefinition {

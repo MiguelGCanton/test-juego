@@ -165,4 +165,14 @@ export class SoundManager {
   public playError(): void {
     this.playTone(200, 100, 0.15, 'sawtooth', 0.15);
   }
+
+  /** SFX: Aviso suave de ítem entrando en etapa crítica (T-69) */
+  public playWarnSoft(): void {
+    this.playTone(520, 440, 0.12, 'sine', 0.08);
+  }
+
+  /** SFX: Ítem estropeado / "blerg" (T-69) */
+  public playBlerg(): void {
+    this.playTone(170, 85, 0.22, 'sawtooth', 0.12);
+  }
 }
