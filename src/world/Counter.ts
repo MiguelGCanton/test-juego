@@ -64,7 +64,9 @@ export class Counter implements Interactable, VisualStateProvider {
     return {
       variant: 'base',
       activity: this.hasItem() ? 'loaded' : 'idle',
-      item: this.storedItem ? { type: this.storedItem.type } : null,
+      item: this.storedItem
+        ? { type: this.storedItem.type, freshness: this.storedItem.freshness?.ratio }
+        : null,
       progress: null,
       badge: null,
     };

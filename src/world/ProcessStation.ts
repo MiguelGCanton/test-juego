@@ -82,6 +82,32 @@ export class ProcessStation extends Counter implements Interactable, VisualState
     this.isProcessing = false;
   }
 
+  /** Progreso ejecutado por un NPC hasta `maxProgress` (0..1); devuelve `true` al alcanzarlo. */
+  public workByNpc(deltaSec: number, maxProgress = 1): boolean {
+    if (this.isDisabled || !this.storedItem || this.storedItem.type !== this.config.input) {
+      this.isProcessing = false;
+      return false;
+    }
+    const targetElapsed = Math.min(1, maxProgress) * this.timer.durationSec;
+    if (this.timer.elapsedSec >= targetElapsed) {
+      this.isProcessing = false;
+      return true;
+    }
+    this.isProcessing = true;
+    const nextElapsed = Math.min(targetElapsed, this.timer.elapsedSec + Math.max(0, deltaSec));
+    this.timer.elapsedSec = nextElapsed;
+    if (nextElapsed >= this.timer.durationSec) {
+      this.storedItem = new Item(this.config.output);
+      this.isProcessing = false;
+      this.onComplete?.();
+    }
+    return this.timer.elapsedSec >= targetElapsed;
+  }
+
+  public pauseByNpc(): void {
+    this.isProcessing = false;
+  }
+
   public override canInteract(ctx: InteractionContext): boolean {
     if (this.isDisabled) return false;
     if (super.canInteract(ctx)) return true;

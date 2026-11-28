@@ -151,4 +151,26 @@ describe('Bed (Cama B) & Treatment', () => {
     expect(vs.workers?.required).toBe(2);
     expect(vs.progress?.kind).toBe('alerta');
   });
+
+  it('empeora a muy_sucia tras 40 s solo cuando decay.beds está activo (T-71)', async () => {
+    const { loadConfig } = await import('../config/AppConfig');
+    const baseText = (await import('../config/application.properties?raw')).default;
+    const decayCfg = loadConfig({ base: baseText }).decay;
+
+    const bedOff = new Bed({ col: 1, row: 1 });
+    bedOff.state = 'sucia';
+    bedOff.tickDirty(50, false, decayCfg);
+    expect(bedOff.isVeryDirty).toBe(false);
+    expect(bedOff.getVisualState().variant).toBe('sucia');
+    expect(bedOff.getVisualState().stain).toBe(1);
+
+    const bedOn = new Bed({ col: 1, row: 1 });
+    bedOn.state = 'sucia';
+    bedOn.tickDirty(0, true, decayCfg);
+    expect(bedOn.getVisualState().stain).toBeCloseTo(0.5);
+    bedOn.tickDirty(40, true, decayCfg);
+    expect(bedOn.isVeryDirty).toBe(true);
+    expect(bedOn.getVisualState().variant).toBe('muy_sucia');
+    expect(bedOn.cleaningTimer.durationSec).toBe(3.5);
+  });
 });

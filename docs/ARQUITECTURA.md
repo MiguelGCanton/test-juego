@@ -9,7 +9,8 @@
 ```
 src/
   main.ts                 Config de Phaser y registro de escenas
-  config/constants.ts     TODAS las constantes compartidas (tamaños, colores, claves)
+  config/constants.ts     Constantes estructurales (tamaños, colores, claves) + re-export de las ajustables
+  config/application*.properties  Variables de configuración y banderas (Fase 9, CONFIGURACION.md)
   core/
     services.ts           initServices(): Roster e InputManager en el registry global
     ui.ts                 helpers de texto/títulos
@@ -34,6 +35,8 @@ Carpetas previstas por las tareas: `items/`, `patients/`, `world/`, `config/reci
 - **Física:** Arcade, sin gravedad; paredes/estaciones como `StaticGroup`.
 - **Estilo:** `erasableSyntaxOnly` activo (sin `enum`, sin parameter properties; usar uniones de strings). Identificadores en inglés, textos de UI y docs en español.
 - **Ids de escena:** siempre `SCENE_KEYS.*`.
+- **Configuración (Fase 9+):** todo valor ajustable vive en `src/config/application.properties` (perfiles `-dev`/`-test`, ver [CONFIGURACION.md](CONFIGURACION.md)) y se lee de `CONFIG`; `constants.ts` solo guarda invariantes estructurales.
+- **Banderas (Fase 9+):** todo comportamiento nuevo va detrás de una clave `feature.*.enabled`. Los sistemas reciben lo que necesitan de `resolveLevelFeatures(level, flags, playerCount)`; nunca leen banderas sueltas. Con todo apagado, el juego es idéntico al de la Fase 8. En `npm run dev` están activas por defecto; se ajustan con `?flags=none`, `?flags=npcs,-npcs.visitante`, etc.
 
 ## Qué hace hoy el esqueleto
 Menú → lobby con unión de 1–4 dispositivos → selección de nivel → `GameScene` con la rejilla vacía donde cada jugador mueve un círculo (valida el soporte multijugador). No hay mecánicas ni niveles.

@@ -1,9 +1,22 @@
 import Phaser from 'phaser';
 import {
-  GAME_HEIGHT, GAME_WIDTH, SCENE_KEYS, TILE_SIZE, UI_COLORS,
+  GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, SCENE_KEYS, TILE_SIZE, UI_COLORS, WATER_SPEED_MULTIPLIER,
 } from '../config/constants';
-import { getInput, getRoster, getSound } from '../core/services';
-import { cellToWorld, parseLayout, type ParsedLevel } from '../levels/LevelLoader';
+import { getInput, getRoster, getSound, refreshFeaturesSnapshot } from '../core/services';
+import { resolveLevelFeatures } from '../config/levelFeatures';
+import { getDecayConfig } from '../config/decay';
+import { getMovingStageConfig } from '../config/movingStage';
+import { DecaySystem, type DecaySlot } from '../items/DecaySystem';
+import { SpillSpreadPlanner } from '../events/SpillSpreadPlanner';
+import { AutoGateDirector } from '../world/AutoGateDirector';
+import { getConveyorVelocity } from '../world/ConveyorBelt';
+import { MovingPlatform } from '../world/MovingPlatform';
+import { Fridge } from '../world/Fridge';
+import { TrashBin } from '../world/TrashBin';
+import { THEME_PALETTES } from '../core/TextureFactory';
+import type { DecaySpec, LevelTheme } from '../levels/types';
+import { NpcDirector } from '../npcs/NpcDirector';
+import { applyCellChanges, cellToWorld, parseLayout, worldToCell, type GridPos, type ParsedLevel } from '../levels/LevelLoader';
 import { LEVEL_1 } from '../levels/nivel1';
 import { getLevelById } from '../levels/types';
 import { Player } from '../players/Player';
@@ -26,6 +39,7 @@ import { CodeBlueManager } from '../events/CodeBlueManager';
 import { PatientSpawner } from '../patients/PatientSpawner';
 import { PatientView } from '../patients/PatientView';
 import { ScoreTracker } from '../core/Scoring';
+import { MapPhaseDirector, type MapPhaseEvent } from '../world/MapPhaseDirector';
 
 /**
  * ESCENA DE JUEGO.
@@ -49,7 +63,19 @@ export class GameScene extends Phaser.Scene {
   public stretcher!: Stretcher;
 
   public eventDirector!: EventDirector;
-  public spills = new Map<string, { spill: Spill; sprite: Phaser.GameObjects.Image }>();
+  public spills = new Map<string, { spill: Spill; sprite: Phaser.GameObjects.Image; ownerTag?: string }>();
+  public counters: Counter[] = [];
+  public fridges: Fridge[] = [];
+  public trashBins: TrashBin[] = [];
+  private npcDirector: NpcDirector | null = null;
+  private effectiveDecay: DecaySpec | null = null;
+  private decaySystem: DecaySystem | null = null;
+  private spillPlanner: SpillSpreadPlanner | null = null;
+  private effectiveMovingStage = { conveyors: false, platforms: false, gates: false };
+  private movingPlatforms: { logic: MovingPlatform; tiles: Phaser.GameObjects.Image[] }[] = [];
+  private autoGateDirector: AutoGateDirector | null = null;
+  private gateWallBodies = new Map<string, Phaser.Physics.Arcade.Sprite>();
+  private voidRespawnTimers = new Map<string, number>();
   public codeBlueManager = new CodeBlueManager();
   private blackoutGraphics!: Phaser.GameObjects.Graphics;
 
@@ -66,6 +92,11 @@ export class GameScene extends Phaser.Scene {
   private pauseOptionLabels: Phaser.GameObjects.Text[] = [];
   private pauseSelectedIndex = 0;
   private prevPauseY = new Map<string, number>();
+  private mapPhaseDirector?: MapPhaseDirector;
+  private mapGrid: string[][] = [];
+  private levelWidth = GAME_WIDTH;
+  private mapSprites = new Map<string, Phaser.GameObjects.Image>();
+  private mapWallSprites = new Map<string, Phaser.Physics.Arcade.Sprite>();
   private disconnectBannerText!: Phaser.GameObjects.Text;
   private tutorialContainer!: Phaser.GameObjects.Container;
   private tutorialText!: Phaser.GameObjects.Text;
@@ -85,36 +116,127 @@ export class GameScene extends Phaser.Scene {
     this.interactables.clear();
     this.stationViews.clear();
     this.processStations = [];
+    this.counters = [];
+    this.fridges = [];
+    this.trashBins = [];
     this.beds = [];
     this.triageDesks = [];
+    this.npcDirector?.destroy();
+    this.npcDirector = null;
+    this.decaySystem = null;
+    this.spillPlanner = null;
+    this.effectiveDecay = null;
+    this.movingPlatforms = [];
+    this.autoGateDirector = null;
+    this.gateWallBodies.clear();
+    this.voidRespawnTimers.clear();
     this.patientViews.clear();
     this.scoreTracker.reset();
     this.isLevelFinished = false;
     this.isPaused = false;
 
     const levelData = getLevelById(this.levelId) ?? LEVEL_1;
+    const theme: LevelTheme = levelData.theme ?? 'hospital';
+    this.cameras.main.setBackgroundColor(THEME_PALETTES[theme].background);
     this.parsedLevel = parseLayout(levelData);
+    this.mapGrid = this.parsedLevel.grid.map((row) => [...row]);
+    const levelCols = this.mapGrid[0]?.length ?? 20;
+    const levelRows = this.mapGrid.length;
+    this.levelWidth = levelCols * TILE_SIZE;
+    this.physics.world.setBounds(0, HUD_HEIGHT, this.levelWidth, levelRows * TILE_SIZE);
+    if (this.levelWidth > GAME_WIDTH) {
+      // Vista global completa estilo Overcooked / PlateUp / Moving Out debajo del HUD
+      this.cameras.main.setViewport(0, HUD_HEIGHT, GAME_WIDTH, GAME_HEIGHT - HUD_HEIGHT);
+      this.cameras.main.setZoom(GAME_WIDTH / this.levelWidth);
+      this.cameras.main.centerOn(this.levelWidth / 2, HUD_HEIGHT + (levelRows * TILE_SIZE) / 2);
+    } else {
+      this.cameras.main.setViewport(0, 0, GAME_WIDTH, GAME_HEIGHT);
+      this.cameras.main.setZoom(1);
+      this.cameras.main.setBounds(0, 0, this.levelWidth, GAME_HEIGHT);
+      this.cameras.main.setScroll(0, 0);
+    }
+    this.mapPhaseDirector = new MapPhaseDirector(levelData.mapPhases ?? []);
     this.remainingSec = levelData.durationSec;
     const rosterCount = Math.max(1, getRoster(this).players.length);
     this.spawner = new PatientSpawner(levelData, rosterCount);
+
+    const flags = refreshFeaturesSnapshot(this);
+    const resolvedFeatures = resolveLevelFeatures(levelData, flags, rosterCount);
+    this.effectiveDecay = resolvedFeatures.decay;
+    this.effectiveMovingStage = resolvedFeatures.movingStage;
+    if (this.effectiveDecay?.items) {
+      this.decaySystem = new DecaySystem(getDecayConfig(), rosterCount, {
+        onStageChanged: (_item, stage) => {
+          if (stage === 'critico') getSound(this)?.playWarnSoft();
+        },
+        onSpoiled: (_oldItem, newItem) => {
+          getSound(this)?.playBlerg();
+          this.events.emit('item:spoiled', { type: newItem.type });
+        },
+      });
+    }
+    if (this.effectiveDecay?.spillSpread) {
+      this.spillPlanner = new SpillSpreadPlanner(getDecayConfig());
+    }
 
     // 1. Grupo de obstáculos estáticos (física Arcade)
     this.obstacles = this.physics.add.staticGroup();
 
     // 2. Renderizar suelo base para todas las celdas
+    const conveyorTex: Record<string, string> = {
+      '>': 'conveyor-right',
+      '<': 'conveyor-left',
+      '^': 'conveyor-up',
+      v: 'conveyor-down',
+    };
     for (let r = 0; r < this.parsedLevel.grid.length; r++) {
       for (let c = 0; c < this.parsedLevel.grid[r].length; c++) {
         const { x, y } = cellToWorld(c, r);
-        this.add.image(x, y, 'floor').setDepth(0);
+        const ch = this.parsedLevel.grid[r][c];
+        let tex = `floor-${theme}`;
+        if (this.effectiveMovingStage.conveyors && conveyorTex[ch]) {
+          tex = conveyorTex[ch]!;
+        } else if (this.effectiveMovingStage.platforms && ch === '_') {
+          tex = `void-pit-${theme}`;
+        } else if (this.effectiveMovingStage.gates && ch === '|') {
+          tex = 'gate-open';
+        }
+        const floor = this.add.image(x, y, tex).setDepth(0);
+        this.mapSprites.set(getCellKey(c, r), floor);
       }
+    }
+
+    // 2b. Plataformas móviles y puertas automáticas (Fase 11, MEC-10)
+    if (this.effectiveMovingStage.platforms && levelData.movingPlatforms?.length) {
+      for (const spec of levelData.movingPlatforms) {
+        const logic = new MovingPlatform(spec);
+        const tiles: Phaser.GameObjects.Image[] = [];
+        for (let dy = 0; dy < spec.size.h; dy++) {
+          for (let dx = 0; dx < spec.size.w; dx++) {
+            const tile = this.add
+              .image(
+                logic.x + dx * TILE_SIZE + TILE_SIZE / 2,
+                logic.y + dy * TILE_SIZE + TILE_SIZE / 2,
+                'platform-tile',
+              )
+              .setDepth(0.4);
+            tiles.push(tile);
+          }
+        }
+        this.movingPlatforms.push({ logic, tiles });
+      }
+    }
+    if (this.effectiveMovingStage.gates && levelData.autoGates?.length) {
+      this.autoGateDirector = new AutoGateDirector(levelData.autoGates);
     }
 
     // 3. Renderizar paredes como obstáculos estáticos
     for (const wall of this.parsedLevel.walls) {
       const { x, y } = cellToWorld(wall.col, wall.row);
-      const wallSprite = this.obstacles.create(x, y, 'wall') as Phaser.Physics.Arcade.Sprite;
+      const wallSprite = this.obstacles.create(x, y, `wall-${theme}`) as Phaser.Physics.Arcade.Sprite;
       wallSprite.setDepth(1);
       wallSprite.refreshBody();
+      this.mapWallSprites.set(getCellKey(wall.col, wall.row), wallSprite);
     }
 
     // 4. Instanciar estaciones e interactuables
@@ -140,6 +262,7 @@ export class GameScene extends Phaser.Scene {
         this.interactables.set(key, disp);
       } else if (st.char === 'C') {
         const counter = new Counter({ col: st.col, row: st.row }, 'C');
+        this.counters.push(counter);
         this.interactables.set(key, counter);
       } else if (st.char === 'K' || st.char === 'J' || st.char === 'L') {
         const proc = new ProcessStation({ col: st.col, row: st.row }, st.char, undefined, () => {
@@ -238,6 +361,14 @@ export class GameScene extends Phaser.Scene {
         );
         this.triageDesks.push(desk);
         this.interactables.set(key, desk);
+      } else if (st.char === 'H') {
+        const fridge = new Fridge({ col: st.col, row: st.row }, Boolean(this.effectiveDecay?.items));
+        this.fridges.push(fridge);
+        this.interactables.set(key, fridge);
+      } else if (st.char === 'Z') {
+        const bin = new TrashBin({ col: st.col, row: st.row });
+        this.trashBins.push(bin);
+        this.interactables.set(key, bin);
       }
 
       const createdInteractable = this.interactables.get(key);
@@ -331,6 +462,38 @@ export class GameScene extends Phaser.Scene {
       }
     );
 
+    // 11b. NPCs torpes (Fase 9, MEC-08, detrás de bandera feature.npcs.enabled)
+    if (resolvedFeatures.npcs.length > 0) {
+      this.npcDirector = new NpcDirector(
+        {
+          scene: this,
+          getMapGrid: () => this.mapGrid,
+          getDoors: () => this.parsedLevel.doors,
+          getExits: () => this.parsedLevel.exits,
+          getBeds: () => this.beds,
+          getCounters: () => this.counters,
+          getProcessStations: () => this.processStations,
+          getInteractables: () => this.interactables,
+          isCellWalkableForSpill: (cell) => {
+            const cellKey = getCellKey(cell.col, cell.row);
+            const ch = this.mapGrid[cell.row]?.[cell.col];
+            return ch === '.' && !this.spills.has(cellKey) && !this.interactables.has(cellKey);
+          },
+          spawnSpillAt: (cell, ownerTag) => this.spawnSpillAt(cell, ownerTag),
+          getOwnSpillCount: (ownerTag) =>
+            [...this.spills.values()].filter((s) => s.ownerTag === ownerTag).length,
+          isBlackoutActive: () => this.electricPanels.some((p) => p.isBlackoutActive),
+          onSuperviseBonus: (pts) => {
+            this.scoreTracker.addPoints(pts);
+            const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
+            this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
+            this.events.emit('hud:message', { text: `¡Bien hecho, novato! +${pts} pts`, color: '#2ecc71' });
+          },
+        },
+        resolvedFeatures.npcs,
+      );
+    }
+
     // 12. Crear overlay de pausa y desconexión (T-20, T-31)
     this.createPauseOverlay();
 
@@ -362,8 +525,94 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch(SCENE_KEYS.Hud, { levelData });
   }
 
+  private applyMapPhase(event: MapPhaseEvent): void {
+    if (event.type === 'warning') {
+      this.events.emit('hud:message', {
+        text: `${event.phase.message} (${event.phase.atSec - this.mapPhaseDirector!.elapsedSec > 0 ? Math.ceil(event.phase.atSec - this.mapPhaseDirector!.elapsedSec) : 0}s)`,
+        color: '#f1c40f',
+      });
+      getSound(this)?.playEmergencyAlarm();
+      return;
+    }
+    if (event.type === 'deferred') {
+      this.events.emit('hud:message', { text: '¡La transición del mapa espera a que la camilla quede libre!', color: '#f39c12' });
+      return;
+    }
+
+    this.mapGrid = applyCellChanges(this.mapGrid.map((row) => row.join('')), event.changes)
+      .map((row) => row.split(''));
+    for (const change of event.changes) {
+      const key = getCellKey(change.col, change.row);
+      const { x, y } = cellToWorld(change.col, change.row);
+      const previous = this.mapSprites.get(key);
+      if (change.to === 'W') {
+        const wall = this.obstacles.create(x, y, 'wall') as Phaser.Physics.Arcade.Sprite;
+        wall.setDepth(1);
+        wall.refreshBody();
+        this.mapWallSprites.set(key, wall);
+      } else if (change.to === '~') {
+        previous?.setTint(0x2d8fb3);
+      } else if (change.to === '.') {
+        this.mapWallSprites.get(key)?.destroy();
+        this.mapWallSprites.delete(key);
+        previous?.clearTint();
+      } else if (this.textures.exists(`station-${change.to}`)) {
+        previous?.destroy();
+        const station = this.add.image(x, y, `station-${change.to}`).setDepth(1);
+        this.mapSprites.set(key, station);
+        this.createDynamicStation(change.col, change.row, change.to, station);
+      }
+    }
+    this.events.emit('map:phase-applied', { phaseId: event.phase.id });
+    this.events.emit('hud:message', { text: event.phase.message, color: '#2ecc71' });
+  }
+
+  private createDynamicStation(
+    col: number,
+    row: number,
+    char: string,
+    sprite: Phaser.GameObjects.Image
+  ): void {
+    const key = getCellKey(col, row);
+    if (this.interactables.has(key)) return;
+    const cell = { col, row };
+    let interactable: Interactable | undefined;
+    if (char === 'N') {
+      interactable = new Dispenser(cell, char);
+    } else if (char === 'A') {
+      const autoclave = new Autoclave(
+        cell,
+        () => this.events.emit('hud:message', { text: '¡Autoclave: instrumental esterilizado!', color: '#58d68d' }),
+        () => this.events.emit('hud:message', { text: '¡Instrumental contaminado en autoclave!', color: '#e74c3c' })
+      );
+      this.autoclaves.push(autoclave);
+      interactable = autoclave;
+    } else if (char === 'Q') {
+      const surgery = new SurgeryTable(
+        cell,
+        () => this.stretcher,
+        () => getRoster(this).players.length,
+        false,
+        (patient) => this.handlePatientDischarge(patient)
+      );
+      this.surgeryTables.push(surgery);
+      interactable = surgery;
+    }
+    if (interactable) {
+      this.interactables.set(key, interactable);
+      this.stationViews.set(key, new StationView(this, interactable, sprite, `station-${char}`));
+      const body = this.obstacles.create(
+        cellToWorld(col, row).x,
+        cellToWorld(col, row).y,
+        `station-${char}`
+      ) as Phaser.Physics.Arcade.Sprite;
+      body.setVisible(false);
+      body.refreshBody();
+    }
+  }
+
   private createTutorialOverlay(): void {
-    this.tutorialContainer = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT - 32).setDepth(20);
+    this.tutorialContainer = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT - 32).setDepth(20).setScrollFactor(0);
     const bg = this.add.graphics();
     bg.fillStyle(0x16243a, 0.9);
     bg.fillRoundedRect(-500, -22, 1000, 44, 8);
@@ -439,11 +688,19 @@ export class GameScene extends Phaser.Scene {
     if (availableFloors.length === 0) return;
 
     const floor = availableFloors[Math.floor(Math.random() * availableFloors.length)]!;
-    const key = getCellKey(floor.col, floor.row);
-    const { x, y } = cellToWorld(floor.col, floor.row);
+    this.spawnSpillAt(floor);
+  }
+
+  private spawnSpillAt(cell: GridPos, ownerTag?: string, isDerived = false): void {
+    const key = getCellKey(cell.col, cell.row);
+    if (this.spills.has(key) || this.interactables.has(key)) return;
+    const { x, y } = cellToWorld(cell.col, cell.row);
 
     const sprite = this.add.image(x, y, 'spill-puddle').setDepth(0.8);
-    const spill = new Spill(floor, () => {
+    if (!isDerived) {
+      this.spillPlanner?.registerSource(cell);
+    }
+    const spill = new Spill(cell, () => {
       sprite.destroy();
       const view = this.stationViews.get(key);
       if (view) {
@@ -452,14 +709,17 @@ export class GameScene extends Phaser.Scene {
       }
       this.spills.delete(key);
       this.interactables.delete(key);
-      this.eventDirector.endEvent('spill', true);
+      this.spillPlanner?.removeSpill(cell);
+      if (!ownerTag && !isDerived) {
+        this.eventDirector.endEvent('spill', true);
+      }
       this.events.emit('hud:message', {
         text: '¡Derrame limpiado con mopa!',
         color: '#2ecc71',
       });
     });
 
-    this.spills.set(key, { spill, sprite });
+    this.spills.set(key, { spill, sprite, ownerTag });
     this.interactables.set(key, spill);
     const view = new StationView(this, spill, sprite, 'spill-puddle');
     this.stationViews.set(key, view);
@@ -471,7 +731,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createPauseOverlay(): void {
-    this.pauseContainer = this.add.container(0, 0).setDepth(50).setVisible(false);
+    this.pauseContainer = this.add.container(0, 0).setDepth(50).setVisible(false).setScrollFactor(0);
 
     // Telón translúcido
     const bg = this.add.graphics();
@@ -566,6 +826,67 @@ export class GameScene extends Phaser.Scene {
     this.eventDirector.update(deltaSec);
     this.electricPanels.forEach((p) => p.update(deltaSec));
     this.codeBlueManager.update(deltaSec, getRoster(this).players.length);
+    this.trashBins.forEach((b) => b.tick(deltaSec));
+
+    // Deterioro con el tiempo (Fase 10, MEC-09)
+    if (this.decaySystem) {
+      const slots: DecaySlot[] = [];
+      for (const p of this.players.values()) {
+        slots.push({
+          containerKind: 'hands',
+          getItem: () => p.carriedItem,
+          setItem: (next) => {
+            p.carriedItem = next;
+          },
+        });
+      }
+      for (const c of this.counters) {
+        slots.push({
+          containerKind: 'counter',
+          getItem: () => c.storedItem,
+          setItem: (next) => {
+            c.storedItem = next;
+          },
+        });
+      }
+      for (const f of this.fridges) {
+        slots.push({
+          containerKind: 'fridge',
+          getItem: () => f.storedItem,
+          setItem: (next) => {
+            f.storedItem = next;
+          },
+        });
+      }
+      this.decaySystem.tick(deltaSec, slots);
+    }
+
+    if (this.effectiveDecay?.dirtyBeds) {
+      const decayCfg = getDecayConfig();
+      this.beds.forEach((b) => b.tickDirty(deltaSec, true, decayCfg));
+    }
+
+    if (this.spillPlanner) {
+      const res = this.spillPlanner.tick(deltaSec, (cell) => {
+        const ch = this.mapGrid[cell.row]?.[cell.col];
+        const cellKey = getCellKey(cell.col, cell.row);
+        if (ch !== '.' || this.spills.has(cellKey) || this.interactables.has(cellKey)) return false;
+        for (const p of this.players.values()) {
+          const pc = worldToCell(p.x, p.y);
+          if (pc.col === cell.col && pc.row === cell.row) return false;
+        }
+        return !this.stretcher.isAdjacentToCell(cell);
+      });
+      for (const [cellKey, scale] of res.scales) {
+        const entry = this.spills.get(cellKey);
+        if (entry && !entry.spill.isCleaning) {
+          entry.sprite.setScale(scale);
+        }
+      }
+      for (const next of res.newSpills) {
+        this.spawnSpillAt(next.cell, undefined, true);
+      }
+    }
 
     // Actualizar Onboarding Tutorial en Nivel 1 (T-34)
     this.updateTutorial();
@@ -624,7 +945,7 @@ export class GameScene extends Phaser.Scene {
       this.blackoutGraphics.setVisible(true);
       this.blackoutGraphics.clear();
       this.blackoutGraphics.fillStyle(0x050a14, 0.94);
-      this.blackoutGraphics.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+      this.blackoutGraphics.fillRect(0, 0, this.levelWidth, GAME_HEIGHT);
     } else {
       this.processStations.forEach((ps) => { ps.isDisabled = false; });
       this.blackoutGraphics.setVisible(false);
@@ -662,6 +983,14 @@ export class GameScene extends Phaser.Scene {
       if (toggle) {
         this.togglePause(false);
         return;
+      }
+
+      for (const event of this.mapPhaseDirector?.update(deltaSec, (phase) => {
+        const changesCamilla = phase.changes.some((change) => change.to === 'W' &&
+          this.stretcher && this.stretcher.isAdjacentToCell(change));
+        return !changesCamilla;
+      }) ?? []) {
+        this.applyMapPhase(event);
       }
 
       if (confirm) {
@@ -753,6 +1082,15 @@ export class GameScene extends Phaser.Scene {
       this.spawner.removePatient(lost.id);
     }
 
+    // 2c. NPCs torpes (Fase 9)
+    const activePlayers = [...this.players.values()];
+    this.npcDirector?.update(deltaSec, activePlayers, this.stretcher);
+
+    // 2d. Escenario móvil (Fase 11, MEC-10)
+    if (this.effectiveMovingStage.platforms || this.effectiveMovingStage.conveyors || this.effectiveMovingStage.gates) {
+      this.updateMovingStage(deltaSec, activePlayers);
+    }
+
     // 3. Jugadores e interacción
     this.targetHighlights.clear();
     const inputFrames = new Map<string, import('../input/types').InputFrame>();
@@ -768,6 +1106,10 @@ export class GameScene extends Phaser.Scene {
         return;
       }
 
+      const playerCell = worldToCell(player.x, player.y);
+      const onWater = this.mapGrid[playerCell.row]?.[playerCell.col] === '~';
+      const itemSpeed = player.carriedItem?.definition.isHeavy ? 0.7 : 1;
+      player.speedMultiplier = itemSpeed * (onWater ? WATER_SPEED_MULTIPLIER : 1);
       player.updatePlayer(frame, delta);
 
       const targetCell = getFacingCell(player);
@@ -785,10 +1127,21 @@ export class GameScene extends Phaser.Scene {
       this.targetHighlights.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
       const isNearStretcher = this.stretcher.isAdjacentToWorld(player.x, player.y);
+      const npcTarget = this.npcDirector?.findNpcInCell(targetCell);
 
       // Enganche / desenganche de camilla con GRAB
       if (frame.grabPressed && isNearStretcher && !player.hasItem()) {
         this.stretcher.toggleAttachPlayer(player);
+      } else if (npcTarget) {
+        if (frame.grabPressed) {
+          npcTarget.handleGrab(player);
+        }
+        if (frame.use) {
+          this.npcDirector?.handleUseHold(npcTarget, player, deltaSec, activePlayers);
+        }
+        if (frame.useReleased) {
+          npcTarget.handleUseEnd();
+        }
       } else if (interactable) {
         const ctx = { player, cell: targetCell };
 
@@ -798,6 +1151,9 @@ export class GameScene extends Phaser.Scene {
             // T-46 / DEC-023: Acción inválida rechazada
             const view = this.stationViews.get(key);
             view?.rejectInteraction();
+            if (player.carriedItem?.type === 'residuo' && (interactable as { type?: string }).type === 'B') {
+              this.events.emit('hud:message', { text: '¡Material caducado!', color: '#e74c3c' });
+            }
           }
         }
 
@@ -876,5 +1232,160 @@ export class GameScene extends Phaser.Scene {
       dischargedCount: this.scoreTracker.dischargedCount,
       lostCount: this.scoreTracker.lostCount,
     });
+  }
+
+  private updateMovingStage(deltaSec: number, activePlayers: readonly Player[]): void {
+    const cfg = getMovingStageConfig();
+
+    // 1. Plataformas móviles y arrastre encima (T-77)
+    if (this.effectiveMovingStage.platforms) {
+      for (const plat of this.movingPlatforms) {
+        const { dx, dy } = plat.logic.update(deltaSec);
+        for (const tile of plat.tiles) {
+          tile.x += dx;
+          tile.y += dy;
+        }
+        if (dx !== 0 || dy !== 0) {
+          for (const p of activePlayers) {
+            if (plat.logic.containsWorldPoint(p.x, p.y)) {
+              p.x += dx;
+              p.y += dy;
+            }
+          }
+          if (plat.logic.containsWorldPoint(this.stretcher.x, this.stretcher.y)) {
+            this.stretcher.x += dx;
+            this.stretcher.y += dy;
+          }
+        }
+      }
+
+      // Comprobar caída al foso '_' sin plataforma debajo
+      for (const p of activePlayers) {
+        const cell = worldToCell(p.x, p.y);
+        const ch = this.mapGrid[cell.row]?.[cell.col];
+        const onPlatform = this.movingPlatforms.some((pl) => pl.logic.containsWorldPoint(p.x, p.y));
+        const id = p.slot.deviceId;
+        if (ch === '_' && !onPlatform) {
+          if (!p.isFallingInVoid) {
+            p.isFallingInVoid = true;
+            p.setAlpha(0.45);
+            p.setScale(0.65);
+            getSound(this)?.playError();
+            const dropped = p.drop();
+            if (dropped?.type === 'desfibrilador') {
+              this.defibrillators.forEach((d) => {
+                d.isCharged = true;
+              });
+            }
+          }
+          const t = (this.voidRespawnTimers.get(id) ?? 0) + deltaSec;
+          if (t >= cfg.void.respawnSec) {
+            this.voidRespawnTimers.delete(id);
+            p.isFallingInVoid = false;
+            p.setAlpha(1);
+            p.setScale(1);
+            const spawn = this.parsedLevel.spawns[p.slot.index] ?? this.parsedLevel.spawns[0]!;
+            const pos = cellToWorld(spawn.col, spawn.row);
+            p.setPosition(pos.x, pos.y);
+            this.events.emit('hud:message', { text: `¡P${p.slot.index + 1} cayó al foso!`, color: '#ff5a5f' });
+          } else {
+            this.voidRespawnTimers.set(id, t);
+          }
+        } else if (this.voidRespawnTimers.has(id) || p.isFallingInVoid) {
+          this.voidRespawnTimers.delete(id);
+          p.isFallingInVoid = false;
+          p.setAlpha(1);
+          p.setScale(1);
+        }
+      }
+    }
+
+    // 2. Cintas transportadoras (T-75)
+    if (this.effectiveMovingStage.conveyors) {
+      for (const p of activePlayers) {
+        if (p.dashTimer > 0) continue;
+        const cell = worldToCell(p.x, p.y);
+        const ch = this.mapGrid[cell.row]?.[cell.col];
+        const vel = getConveyorVelocity(ch, cfg.conveyor.speed, true);
+        p.x += vel.dx * deltaSec;
+        p.y += vel.dy * deltaSec;
+      }
+      const sCell = worldToCell(this.stretcher.x, this.stretcher.y);
+      const sCh = this.mapGrid[sCell.row]?.[sCell.col];
+      const sVel = getConveyorVelocity(sCh, cfg.conveyor.speed, true);
+      this.stretcher.x += sVel.dx * deltaSec;
+      this.stretcher.y += sVel.dy * deltaSec;
+    }
+
+    // 3. Puertas automáticas '|' (T-78)
+    if (this.effectiveMovingStage.gates && this.autoGateDirector && this.parsedLevel.data.autoGates) {
+      const states = this.autoGateDirector.update(deltaSec, (spec) =>
+        spec.cells.every((c) => !this.stretcher.isAdjacentToCell(c)),
+      );
+      let gridChanged = false;
+      for (const st of states) {
+        const spec = this.parsedLevel.data.autoGates.find((g) => g.id === st.id);
+        if (!spec) continue;
+        for (const c of spec.cells) {
+          const key = getCellKey(c.col, c.row);
+          const spr = this.mapSprites.get(key);
+          if (spr) {
+            spr.setTexture(st.isOpen ? 'gate-open' : 'gate-closed');
+            spr.setAlpha(st.isWarning ? (Math.floor(this.time.now / 150) % 2 === 0 ? 0.5 : 1) : 1);
+          }
+          if (st.justClosed) {
+            this.mapGrid[c.row]![c.col] = '#';
+            gridChanged = true;
+            if (!this.gateWallBodies.has(key)) {
+              const { x, y } = cellToWorld(c.col, c.row);
+              const body = this.obstacles.create(x, y, 'gate-closed').setVisible(false) as Phaser.Physics.Arcade.Sprite;
+              body.refreshBody();
+              this.gateWallBodies.set(key, body);
+            }
+            for (const p of activePlayers) {
+              const pc = worldToCell(p.x, p.y);
+              if (pc.col === c.col && pc.row === c.row) {
+                const free = this.findNearestWalkable(c);
+                const pos = cellToWorld(free.col, free.row);
+                p.setPosition(pos.x, pos.y);
+              }
+            }
+          } else if (st.justOpened) {
+            this.mapGrid[c.row]![c.col] = '|';
+            gridChanged = true;
+            const body = this.gateWallBodies.get(key);
+            if (body) {
+              body.destroy();
+              this.gateWallBodies.delete(key);
+            }
+          }
+        }
+      }
+      if (gridChanged) {
+        this.npcDirector?.recomputePaths([...activePlayers]);
+      }
+    }
+  }
+
+  private findNearestWalkable(origin: GridPos): GridPos {
+    const visited = new Set<string>([getCellKey(origin.col, origin.row)]);
+    const queue: GridPos[] = [origin];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const ch = this.mapGrid[cur.row]?.[cur.col];
+      if (ch === '.' || ch === '~' || ch === '1' || ch === '2' || ch === '3' || ch === '4') {
+        return cur;
+      }
+      for (const [dc, dr] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const nc = cur.col + dc!;
+        const nr = cur.row + dr!;
+        const key = getCellKey(nc, nr);
+        if (this.mapGrid[nr]?.[nc] !== undefined && !visited.has(key)) {
+          visited.add(key);
+          queue.push({ col: nc, row: nr });
+        }
+      }
+    }
+    return this.parsedLevel.spawns[0] ?? origin;
   }
 }

@@ -5,6 +5,7 @@ import type { Item } from '../items/Item';
 import type { ItemType } from '../items/ItemType';
 import { ProgressTimer } from '../core/ProgressTimer';
 import { BED_CLEANING_TIME_SEC } from '../config/constants';
+import type { DecayConfig } from '../config/decay';
 import type { VisualState, VisualStateProvider } from './VisualState';
 
 export type BedState = 'limpia' | 'ocupada' | 'sucia';
@@ -24,9 +25,12 @@ export class Bed implements Interactable, VisualStateProvider {
   public readonly treatmentTimer = new ProgressTimer(1.5);
   public isTreating = false;
 
-  // Temporizador de limpieza de cama sucia (2.0 s con sábanas)
-  public readonly cleaningTimer = new ProgressTimer(BED_CLEANING_TIME_SEC);
+  // Temporizador de limpieza de cama sucia (2.0 s con sábanas; 3.5 s si muy sucia)
+  public cleaningTimer = new ProgressTimer(BED_CLEANING_TIME_SEC);
   public isCleaning = false;
+  public dirtySec = 0;
+  public isVeryDirty = false;
+  private dirtyStainLevel = 1;
 
   // Estado de emergencia Código Azul
   public hasCodeBlue = false;
@@ -75,9 +79,38 @@ export class Bed implements Interactable, VisualStateProvider {
   public clean(): boolean {
     if (this.state !== 'sucia') return false;
     this.state = 'limpia';
-    this.cleaningTimer.reset();
     this.isCleaning = false;
+    this.dirtySec = 0;
+    this.isVeryDirty = false;
+    this.dirtyStainLevel = 1;
+    this.cleaningTimer = new ProgressTimer(BED_CLEANING_TIME_SEC);
     return true;
+  }
+
+  /** Avanza el deterioro de cama sucia si `decay.beds` está activo (T-71). */
+  public tickDirty(dt: number, enabled: boolean, cfg: DecayConfig): void {
+    if (!this.isDirty) {
+      this.dirtySec = 0;
+      this.isVeryDirty = false;
+      this.dirtyStainLevel = 1;
+      return;
+    }
+    if (!enabled) {
+      this.dirtyStainLevel = 1;
+      return;
+    }
+    if (this.isCleaning) return;
+
+    this.dirtySec += Math.max(0, dt);
+    const ratio = Math.min(1, this.dirtySec / Math.max(0.01, cfg.bed.veryDirtyAfterSec));
+    this.dirtyStainLevel = cfg.bed.stainStart + (1 - cfg.bed.stainStart) * ratio;
+
+    if (!this.isVeryDirty && this.dirtySec >= cfg.bed.veryDirtyAfterSec) {
+      this.isVeryDirty = true;
+      const prevRatio = this.cleaningTimer.progress;
+      this.cleaningTimer = new ProgressTimer(cfg.bed.veryDirtyCleaningTimeSec);
+      this.cleaningTimer.elapsedSec = prevRatio * this.cleaningTimer.durationSec;
+    }
   }
 
   /**
@@ -92,6 +125,13 @@ export class Bed implements Interactable, VisualStateProvider {
     }
     if (ailment === 'fiebre') return 'jeringa';
     return null;
+  }
+
+  public onGrab(ctx: InteractionContext): boolean {
+    if (ctx.player.carriedItem?.type === 'residuo') {
+      return false;
+    }
+    return true;
   }
 
   public onUseHold(ctx: InteractionContext, deltaSec: number): void {
@@ -154,7 +194,34 @@ export class Bed implements Interactable, VisualStateProvider {
     }
   }
 
+  /** Limpieza parcial ejecutada por un NPC hasta `maxProgress` (0..1); devuelve `true` al alcanzarlo. */
+  public cleanByNpc(deltaSec: number, maxProgress = 1): boolean {
+    if (!this.isDirty) {
+      this.isCleaning = false;
+      return false;
+    }
+    const targetElapsed = Math.min(1, maxProgress) * this.cleaningTimer.durationSec;
+    if (this.cleaningTimer.elapsedSec >= targetElapsed) {
+      this.isCleaning = false;
+      return true;
+    }
+    this.isCleaning = true;
+    const nextElapsed = Math.min(targetElapsed, this.cleaningTimer.elapsedSec + Math.max(0, deltaSec));
+    this.cleaningTimer.elapsedSec = nextElapsed;
+    if (nextElapsed >= this.cleaningTimer.durationSec) {
+      this.clean();
+    }
+    return this.cleaningTimer.elapsedSec >= targetElapsed;
+  }
+
+  public pauseCleanByNpc(): void {
+    this.isCleaning = false;
+  }
+
   public canInteract(ctx: InteractionContext): boolean {
+    if (ctx.player.carriedItem?.type === 'residuo') {
+      return false;
+    }
     if (this.isDirty) {
       return ctx.player.carriedItem?.type === 'sabanas';
     }
@@ -169,7 +236,7 @@ export class Bed implements Interactable, VisualStateProvider {
   public getVisualState(): VisualState {
     let variant = 'base';
     if (this.isDirty) {
-      variant = 'sucia';
+      variant = this.isVeryDirty ? 'muy_sucia' : 'sucia';
     } else if (this.patient) {
       if (this.patient.state === 'Triado') {
         variant = 'asignada';
@@ -197,7 +264,7 @@ export class Bed implements Interactable, VisualStateProvider {
     }
 
     const stain = this.isDirty
-      ? (this.isCleaning ? Math.max(0, 1 - this.cleaningTimer.progress) : 1)
+      ? (this.isCleaning ? Math.max(0, this.dirtyStainLevel * (1 - this.cleaningTimer.progress)) : this.dirtyStainLevel)
       : 0;
 
     const workers = this.hasCodeBlue

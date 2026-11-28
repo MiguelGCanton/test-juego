@@ -12,7 +12,8 @@ export type ItemType =
   | 'instrumental_sucio'
   | 'instrumental_mojado'
   | 'instrumental_limpio'
-  | 'desfibrilador';
+  | 'desfibrilador'
+  | 'residuo';
 
 export interface ItemDefinition {
   type: ItemType;
@@ -33,4 +34,5 @@ export const ITEM_DEFINITIONS: Record<ItemType, ItemDefinition> = {
   instrumental_mojado: { type: 'instrumental_mojado', name: 'Instrumental enjuagado', textureKey: 'item-instrumental_mojado' },
   instrumental_limpio: { type: 'instrumental_limpio', name: 'Instrumental estéril', textureKey: 'item-instrumental_limpio' },
   desfibrilador: { type: 'desfibrilador', name: 'Desfibrilador', textureKey: 'item-desfibrilador', isHeavy: true },
+  residuo: { type: 'residuo', name: 'Residuo caducado', textureKey: 'item-residuo' },
 };
