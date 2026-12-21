@@ -131,6 +131,13 @@ export const STATION_VARIANT_DEFINITIONS: Record<string, { bg: number; border: n
   'station-H-escarcha': { bg: 0x85c1e9, border: 0xffffff, innerBorder: 0xd6eaf8, stripe: true },
   'station-Z': { bg: 0x4d5656, border: 0x7f8c8d, innerBorder: 0x2c3e50 },
   'station-Z-abierto': { bg: 0x626567, border: 0xf1c40f, innerBorder: 0x2c3e50 },
+  // Máquina de cápsulas locas Y (Fase 12)
+  'station-Y': { bg: 0x6c3483, border: 0xbb8fce, innerBorder: 0xf1c40f },
+  'station-Y-listo': { bg: 0x8e44ad, border: 0xf1c40f, innerBorder: 0xffffff, stripe: true },
+  // Tubo neumático V y Botón de pánico S (Fase 14)
+  'station-V': { bg: 0x1b4f72, border: 0x5dade2, innerBorder: 0xaed6f1 },
+  'station-S': { bg: 0x922b21, border: 0xff5a5f, innerBorder: 0xffffff },
+  'station-S-cooldown': { bg: 0x424949, border: 0x7f8c8d, innerBorder: 0x2c3e50 },
 };
 
 export const ITEM_COLORS: Record<string, number> = {
@@ -443,6 +450,18 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
     g.lineBetween(6, 6, TILE_SIZE - 6, TILE_SIZE - 6);
     g.lineBetween(TILE_SIZE - 6, 6, 6, TILE_SIZE - 6);
     g.generateTexture('gate-closed', TILE_SIZE, TILE_SIZE);
+    g.destroy();
+  }
+
+  if (!scene.textures.exists('portal-O')) {
+    const g = scene.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0x0b192e, 1);
+    g.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    g.lineStyle(4, 0x00e5ff, 1);
+    g.strokeCircle(TILE_SIZE / 2, TILE_SIZE / 2, 22);
+    g.lineStyle(2, 0xffffff, 0.85);
+    g.strokeCircle(TILE_SIZE / 2, TILE_SIZE / 2, 13);
+    g.generateTexture('portal-O', TILE_SIZE, TILE_SIZE);
     g.destroy();
   }
 

@@ -56,6 +56,17 @@ export interface AutoGateSpec {
   startOpen?: boolean;
 }
 
+export interface PortalPairSpec {
+  a: GridCoord;
+  b: GridCoord;
+  color: number;
+}
+
+export interface PipePairSpec {
+  from: GridCoord;
+  to: GridCoord;
+}
+
 export interface CellChange {
   col: number;
   row: number;
@@ -106,6 +117,14 @@ export interface LevelData {
   movingPlatforms?: readonly MovingPlatformSpec[];
   /** Puertas automáticas (MEC-10, Fase 11). */
   autoGates?: readonly AutoGateSpec[];
+  /** Mutadores globales locos (MEC-11, Fase 12). */
+  mutators?: boolean;
+  /** Portales teletransportadores O (MEC-12, Fase 13). */
+  portalPairs?: readonly PortalPairSpec[];
+  /** Tubos neumáticos V (MEC-13, Fase 14). */
+  pipePairs?: readonly PipePairSpec[];
+  /** Ráfagas de viento e inversión de cintas (MEC-13, Fase 14). */
+  windEnabled?: boolean;
 }
 
 import { LEVEL_1 } from './nivel1';
@@ -114,10 +133,24 @@ import { LEVEL_3 } from './nivel3';
 import { LEVEL_4 } from './nivel4';
 import { LEVEL_5 } from './nivel5';
 import { LEVEL_6 } from './nivel6';
+import { LEVEL_7 } from './nivel7';
+import { LEVEL_8 } from './nivel8';
 import { LEVEL_9 } from './nivel9';
+import { LEVEL_10 } from './nivel10';
 
 /** Registro de niveles diseñados en el juego. */
-export const LEVELS: LevelData[] = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_9];
+export const LEVELS: LevelData[] = [
+  LEVEL_1,
+  LEVEL_2,
+  LEVEL_3,
+  LEVEL_4,
+  LEVEL_5,
+  LEVEL_6,
+  LEVEL_7,
+  LEVEL_8,
+  LEVEL_9,
+  LEVEL_10,
+];
 
 export function getLevelById(id: string): LevelData | undefined {
   return LEVELS.find((l) => l.id === id);

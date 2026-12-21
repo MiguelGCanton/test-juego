@@ -18,7 +18,13 @@ export type FeatureId =
   | 'crazy.powerups'
   | 'crazy.mutators'
   | 'teleporters'
-  | 'combo';
+  | 'combo'
+  | 'orderCards'
+  | 'mods'
+  | 'mods.endless'
+  | 'mods.practice'
+  | 'mods.gadgets'
+  | 'mods.wind';
 
 export interface FeatureMeta {
   readonly id: FeatureId;
@@ -46,6 +52,12 @@ export const FEATURE_CATALOG: readonly FeatureMeta[] = [
   { id: 'crazy.mutators', configKey: 'feature.crazy.mutators.enabled', parent: 'crazy', phase: 12, label: 'Turnos locos / mutadores' },
   { id: 'teleporters', configKey: 'feature.teleporters.enabled', phase: 13, label: 'Portales teletransportadores O' },
   { id: 'combo', configKey: 'feature.combo.enabled', phase: 13, label: 'Combo por altas seguidas' },
+  { id: 'orderCards', configKey: 'feature.order-cards.enabled', phase: 12, label: 'Tarjetas de pedido paso a paso' },
+  { id: 'mods', configKey: 'feature.mods.enabled', phase: 14, label: 'Mods de Turno y Gadgets (todo)' },
+  { id: 'mods.endless', configKey: 'feature.mods.endless.enabled', parent: 'mods', phase: 14, label: 'Modo Turno Infinito' },
+  { id: 'mods.practice', configKey: 'feature.mods.practice.enabled', parent: 'mods', phase: 14, label: 'Modo Práctica' },
+  { id: 'mods.gadgets', configKey: 'feature.mods.gadgets.enabled', parent: 'mods', phase: 14, label: 'Tubos neumáticos V y Botón Pánico S' },
+  { id: 'mods.wind', configKey: 'feature.mods.wind.enabled', parent: 'mods', phase: 14, label: 'Ráfagas de viento e inversión cintas' },
 ];
 
 export type FeatureFlagMap = Readonly<Record<FeatureId, boolean>>;

@@ -10,6 +10,20 @@ export interface ResolvedLevelFeatures {
     readonly platforms: boolean;
     readonly gates: boolean;
   };
+  readonly orderCards: boolean;
+  readonly crazy: {
+    readonly throw: boolean;
+    readonly powerups: boolean;
+    readonly mutators: boolean;
+  };
+  readonly teleporters: boolean;
+  readonly combo: boolean;
+  readonly mods: {
+    readonly endless: boolean;
+    readonly practice: boolean;
+    readonly gadgets: boolean;
+    readonly wind: boolean;
+  };
 }
 
 /**
@@ -67,5 +81,30 @@ export function resolveLevelFeatures(
     gates: movingParent && isEnabled(flags, 'movingStage.gates'),
   };
 
-  return { npcs, decay, movingStage };
+  const crazyParent = isEnabled(flags, 'crazy');
+  const crazy = {
+    throw: crazyParent && isEnabled(flags, 'crazy.throw'),
+    powerups: crazyParent && isEnabled(flags, 'crazy.powerups'),
+    mutators: crazyParent && isEnabled(flags, 'crazy.mutators'),
+  };
+
+  const modsParent = isEnabled(flags, 'mods');
+  const practice = modsParent && isEnabled(flags, 'mods.practice');
+  const endless = !practice && modsParent && isEnabled(flags, 'mods.endless');
+
+  return {
+    npcs,
+    decay,
+    movingStage,
+    orderCards: isEnabled(flags, 'orderCards'),
+    crazy,
+    teleporters: isEnabled(flags, 'teleporters'),
+    combo: isEnabled(flags, 'combo'),
+    mods: {
+      endless,
+      practice,
+      gadgets: modsParent && isEnabled(flags, 'mods.gadgets'),
+      wind: modsParent && isEnabled(flags, 'mods.wind'),
+    },
+  };
 }

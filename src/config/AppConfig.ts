@@ -264,6 +264,23 @@ function buildTypedConfig(raw: Record<ConfigKey, RawValue>): AppConfig {
     },
     teleporter: { cooldownSec: n('teleporter.cooldown-sec') },
     combo: { windowSec: n('combo.window-sec'), steps: a('combo.steps') },
+    mods: {
+      endless: {
+        lives: n('mods.endless.lives'),
+        rampSec: n('mods.endless.ramp-sec'),
+        minIntervalFactor: n('mods.endless.min-interval-factor'),
+      },
+      panic: {
+        freezeSec: n('mods.panic.freeze-sec'),
+        cooldownSec: n('mods.panic.cooldown-sec'),
+      },
+      wind: {
+        intervalSec: n('mods.wind.interval-sec'),
+        durationSec: n('mods.wind.duration-sec'),
+        warnSec: n('mods.wind.warn-sec'),
+        force: n('mods.wind.force'),
+      },
+    },
     debug: {
       physics: b('debug.physics'),
       allowUrlOverrides: b('debug.allow-url-overrides'),

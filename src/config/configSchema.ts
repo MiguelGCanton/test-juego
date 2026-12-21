@@ -84,6 +84,12 @@ export const CONFIG_SCHEMA = {
   'feature.crazy.mutators.enabled': bool('Activa turnos locos / mutadores globales'),
   'feature.teleporters.enabled': bool('Activa portales teletransportadores O (MEC-12)'),
   'feature.combo.enabled': bool('Activa multiplicador de combo por altas (MEC-12)'),
+  'feature.order-cards.enabled': bool('Activa tarjetas de pedido paso a paso estilo Overcooked (MEC-11)'),
+  'feature.mods.enabled': bool('Activa modificadores y gadgets inspirados en mods (MEC-13)'),
+  'feature.mods.endless.enabled': bool('Activa modo Turno Infinito'),
+  'feature.mods.practice.enabled': bool('Activa modo Práctica'),
+  'feature.mods.gadgets.enabled': bool('Activa tubos neumáticos V y Botón de Pánico S'),
+  'feature.mods.wind.enabled': bool('Activa ráfagas de viento e inversión de cintas'),
 
   // NPC torpes
   'npc.warn-sec': num('Aviso previo de acción de NPC (s)', 0),
@@ -155,6 +161,17 @@ export const CONFIG_SCHEMA = {
   'teleporter.cooldown-sec': num('Enfriamiento por entidad en portales O (s)', 0.1),
   'combo.window-sec': num('Ventana de tiempo para mantener combo (s)', 1),
   'combo.steps': numArr('Escalones de multiplicador de combo', 1),
+
+  // Mods de Turno y Gadgets (MEC-13, Fase 14)
+  'mods.endless.lives': num('Vidas iniciales en Turno Infinito', 1),
+  'mods.endless.ramp-sec': num('Cada cuántos segundos acelera Turno Infinito', 5),
+  'mods.endless.min-interval-factor': num('Factor mínimo de intervalo en Turno Infinito', 0.2, 1),
+  'mods.panic.freeze-sec': num('Duración de congelación del Botón de Pánico (s)', 1),
+  'mods.panic.cooldown-sec': num('Enfriamiento del Botón de Pánico (s)', 1),
+  'mods.wind.interval-sec': num('Intervalo entre ráfagas de viento (s)', 5),
+  'mods.wind.duration-sec': num('Duración de cada ráfaga de viento (s)', 1),
+  'mods.wind.warn-sec': num('Aviso previo de ráfaga de viento (s)', 0),
+  'mods.wind.force': num('Fuerza de empuje del viento (px/s)', 1),
 
   // Depuración
   'debug.physics': bool('Muestra hitboxes de Arcade Physics'),
@@ -297,6 +314,23 @@ export interface AppConfig {
   };
   readonly teleporter: { readonly cooldownSec: number };
   readonly combo: { readonly windowSec: number; readonly steps: readonly number[] };
+  readonly mods: {
+    readonly endless: {
+      readonly lives: number;
+      readonly rampSec: number;
+      readonly minIntervalFactor: number;
+    };
+    readonly panic: {
+      readonly freezeSec: number;
+      readonly cooldownSec: number;
+    };
+    readonly wind: {
+      readonly intervalSec: number;
+      readonly durationSec: number;
+      readonly warnSec: number;
+      readonly force: number;
+    };
+  };
   readonly debug: {
     readonly physics: boolean;
     readonly allowUrlOverrides: boolean;

@@ -37,8 +37,22 @@ import { StationView } from '../world/StationView';
 import { EventDirector, type EventType } from '../events/EventDirector';
 import { CodeBlueManager } from '../events/CodeBlueManager';
 import { PatientSpawner } from '../patients/PatientSpawner';
+import { getOrderSteps } from '../patients/OrderSteps';
 import { PatientView } from '../patients/PatientView';
 import { ScoreTracker } from '../core/Scoring';
+import { CONFIG } from '../config/AppConfig';
+import { ComboTracker } from '../core/ComboTracker';
+import { EndlessDirector } from '../core/EndlessDirector';
+import { shakeCamera, spawnConfetti, spawnFloatingText } from '../core/PartyJuice';
+import { MutatorDirector } from '../events/MutatorDirector';
+import { WindDirector } from '../events/WindDirector';
+import { Item } from '../items/Item';
+import { ThrownItem } from '../items/ThrownItem';
+import { PowerUpState, type PowerUpKind } from '../players/PowerUpState';
+import { PanicButton } from '../world/PanicButton';
+import { PneumaticTube } from '../world/PneumaticTube';
+import { PowerUpDispenser } from '../world/PowerUpDispenser';
+import { TeleporterSystem } from '../world/TeleporterSystem';
 import { MapPhaseDirector, type MapPhaseEvent } from '../world/MapPhaseDirector';
 
 /**
@@ -72,6 +86,23 @@ export class GameScene extends Phaser.Scene {
   private decaySystem: DecaySystem | null = null;
   private spillPlanner: SpillSpreadPlanner | null = null;
   private effectiveMovingStage = { conveyors: false, platforms: false, gates: false };
+  private effectiveOrderCards = false;
+  private effectiveCrazy = { throw: false, powerups: false, mutators: false };
+  private effectiveTeleporters = false;
+  private effectiveCombo = false;
+  private effectiveMods = { endless: false, practice: false, gadgets: false, wind: false };
+  private powerUpDispensers: PowerUpDispenser[] = [];
+  private pneumaticTubes: PneumaticTube[] = [];
+  private panicButtons: PanicButton[] = [];
+  private playerPowerUps = new Map<string, PowerUpState>();
+  private grabHoldTimers = new Map<string, number>();
+  private thrownItems: { logic: ThrownItem; sprite: Phaser.GameObjects.Image }[] = [];
+  private floorItems: { item: Item; sprite: Phaser.GameObjects.Image }[] = [];
+  private mutatorDirector: MutatorDirector | null = null;
+  private teleporterSystem: TeleporterSystem | null = null;
+  private comboTracker: ComboTracker | null = null;
+  private endlessDirector: EndlessDirector | null = null;
+  private windDirector: WindDirector | null = null;
   private movingPlatforms: { logic: MovingPlatform; tiles: Phaser.GameObjects.Image[] }[] = [];
   private autoGateDirector: AutoGateDirector | null = null;
   private gateWallBodies = new Map<string, Phaser.Physics.Arcade.Sprite>();
@@ -130,6 +161,18 @@ export class GameScene extends Phaser.Scene {
     this.autoGateDirector = null;
     this.gateWallBodies.clear();
     this.voidRespawnTimers.clear();
+    this.powerUpDispensers = [];
+    this.pneumaticTubes = [];
+    this.panicButtons = [];
+    this.playerPowerUps.clear();
+    this.grabHoldTimers.clear();
+    this.thrownItems = [];
+    this.floorItems = [];
+    this.mutatorDirector = null;
+    this.teleporterSystem = null;
+    this.comboTracker = null;
+    this.endlessDirector = null;
+    this.windDirector = null;
     this.patientViews.clear();
     this.scoreTracker.reset();
     this.isLevelFinished = false;
@@ -164,6 +207,32 @@ export class GameScene extends Phaser.Scene {
     const resolvedFeatures = resolveLevelFeatures(levelData, flags, rosterCount);
     this.effectiveDecay = resolvedFeatures.decay;
     this.effectiveMovingStage = resolvedFeatures.movingStage;
+    this.effectiveOrderCards = resolvedFeatures.orderCards;
+    this.effectiveCrazy = resolvedFeatures.crazy;
+    this.effectiveTeleporters = resolvedFeatures.teleporters;
+    this.effectiveCombo = resolvedFeatures.combo;
+    this.effectiveMods = resolvedFeatures.mods;
+
+    if (this.effectiveCrazy.mutators && levelData.mutators) {
+      this.mutatorDirector = new MutatorDirector(CONFIG.crazy.mutator);
+    }
+    if (this.effectiveTeleporters && levelData.portalPairs?.length) {
+      this.teleporterSystem = new TeleporterSystem(levelData.portalPairs, CONFIG.teleporter.cooldownSec);
+    }
+    if (this.effectiveCombo) {
+      this.comboTracker = new ComboTracker(CONFIG.combo.windowSec, CONFIG.combo.steps);
+    }
+    if (this.effectiveMods.endless) {
+      this.endlessDirector = new EndlessDirector(
+        CONFIG.mods.endless.lives,
+        CONFIG.mods.endless.rampSec,
+        CONFIG.mods.endless.minIntervalFactor,
+      );
+      this.remainingSec = 0;
+    }
+    if (this.effectiveMods.wind && levelData.windEnabled) {
+      this.windDirector = new WindDirector(CONFIG.mods.wind);
+    }
     if (this.effectiveDecay?.items) {
       this.decaySystem = new DecaySystem(getDecayConfig(), rosterCount, {
         onStageChanged: (_item, stage) => {
@@ -200,8 +269,16 @@ export class GameScene extends Phaser.Scene {
           tex = `void-pit-${theme}`;
         } else if (this.effectiveMovingStage.gates && ch === '|') {
           tex = 'gate-open';
+        } else if (this.effectiveTeleporters && ch === 'O') {
+          tex = 'portal-O';
         }
         const floor = this.add.image(x, y, tex).setDepth(0);
+        if (tex === 'portal-O' && levelData.portalPairs) {
+          const pair = levelData.portalPairs.find(
+            (pr) => (pr.a.col === c && pr.a.row === r) || (pr.b.col === c && pr.b.row === r),
+          );
+          if (pair) floor.setTint(pair.color);
+        }
         this.mapSprites.set(getCellKey(c, r), floor);
       }
     }
@@ -369,6 +446,35 @@ export class GameScene extends Phaser.Scene {
         const bin = new TrashBin({ col: st.col, row: st.row });
         this.trashBins.push(bin);
         this.interactables.set(key, bin);
+      } else if (st.char === 'Y') {
+        const disp = new PowerUpDispenser(
+          { col: st.col, row: st.row },
+          this.effectiveCrazy.powerups,
+          CONFIG.crazy.powerup.cooldownSec,
+          (playerId, kind) => this.activatePowerUp(playerId, kind),
+        );
+        this.powerUpDispensers.push(disp);
+        this.interactables.set(key, disp);
+      } else if (st.char === 'V') {
+        const pair = levelData.pipePairs?.find((p) => p.from.col === st.col && p.from.row === st.row);
+        const dest = pair?.to ?? { col: st.col, row: st.row };
+        const tube = new PneumaticTube({ col: st.col, row: st.row }, dest, (item, d) => {
+          this.deliverItemFromTube(item, d);
+        });
+        this.pneumaticTubes.push(tube);
+        this.interactables.set(key, tube);
+      } else if (st.char === 'S') {
+        const btn = new PanicButton(
+          { col: st.col, row: st.row },
+          CONFIG.mods.panic.freezeSec,
+          CONFIG.mods.panic.cooldownSec,
+          () => {
+            getSound(this)?.playEmergencyAlarm();
+            this.events.emit('hud:message', { text: '🚨 ¡BOTÓN DE PÁNICO! Paciencia congelada', color: '#4fc3f7' });
+          },
+        );
+        this.panicButtons.push(btn);
+        this.interactables.set(key, btn);
       }
 
       const createdInteractable = this.interactables.get(key);
@@ -790,15 +896,29 @@ export class GameScene extends Phaser.Scene {
 
   private handlePatientDischarge(patient: import('../patients/Patient').Patient, _bed?: Bed): void {
     const points = this.scoreTracker.addDischarge(patient);
+    let totalPoints = points;
+    if (this.comboTracker) {
+      const mult = this.comboTracker.registerDischarge();
+      const extra = Math.round(points * (mult - 1));
+      if (extra > 0) {
+        this.scoreTracker.addPoints(extra);
+        totalPoints += extra;
+      }
+      this.events.emit('hud:combo', { multiplier: this.comboTracker.multiplier });
+    }
     getSound(this)?.playDischarge();
     const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
     this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
     this.events.emit('hud:message', {
-      text: `¡Paciente dado de alta! +${points} pts`,
+      text: `¡Paciente dado de alta! +${totalPoints} pts`,
       color: '#2ecc71',
     });
 
     const view = this.patientViews.get(patient.id);
+    if (view) {
+      spawnConfetti(this, view.x, view.y, 18);
+      spawnFloatingText(this, view.x, view.y, `+${totalPoints}`, '#2ecc71');
+    }
     if (view && this.parsedLevel.exits.length > 0) {
       const exitPos = cellToWorld(this.parsedLevel.exits[0]!.col, this.parsedLevel.exits[0]!.row);
       view.walkToExit(exitPos, () => {
@@ -1010,21 +1130,35 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // 1. Temporizador de nivel
-    this.remainingSec = Math.max(0, this.remainingSec - deltaSec);
-    this.events.emit('hud:time', { remainingSec: this.remainingSec });
-
-    if (this.remainingSec <= 0) {
-      this.finishLevel();
-      return;
+    // 1. Temporizador de nivel (o Turno Infinito)
+    if (this.endlessDirector) {
+      this.endlessDirector.tick(deltaSec);
+      this.remainingSec = this.endlessDirector.elapsedSec;
+      this.events.emit('hud:time', { remainingSec: this.remainingSec });
+    } else {
+      this.remainingSec = Math.max(0, this.remainingSec - deltaSec);
+      this.events.emit('hud:time', { remainingSec: this.remainingSec });
+      if (this.remainingSec <= 0) {
+        this.finishLevel();
+        return;
+      }
     }
 
+    this.events.emit('hud:mode', {
+      practice: this.effectiveMods.practice,
+      endless: this.effectiveMods.endless,
+      lives: this.endlessDirector?.lives,
+    });
+
     // 2. Generación y actualización de pacientes
-    const newPatient = this.spawner.update(deltaSec);
+    const freezePatience =
+      this.effectiveMods.practice || this.panicButtons.some((b) => b.activeFreezeSec > 0);
+    const spawnerDt = freezePatience ? 0 : deltaSec;
+    const newPatient = this.spawner.update(spawnerDt);
     if (newPatient && this.parsedLevel.doors.length > 0) {
       const doorCell = this.parsedLevel.doors[0]!;
       const { x, y } = cellToWorld(doorCell.col, doorCell.row);
-      const view = new PatientView(this, x, y, newPatient);
+      const view = new PatientView(this, x, y, newPatient, this.effectiveOrderCards);
       this.patientViews.set(newPatient.id, view);
     }
 
@@ -1037,10 +1171,18 @@ export class GameScene extends Phaser.Scene {
 
       if (patient.state === 'Perdido') {
         this.scoreTracker.addPatientLost();
+        this.comboTracker?.reset();
+        if (this.comboTracker) this.events.emit('hud:combo', { multiplier: 1 });
+        shakeCamera(this, 0.005, 160);
         const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
         getSound(this)?.playPatientLost();
         this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
         this.events.emit('hud:message', { text: '¡Paciente perdido! -50 pts', color: '#e74c3c' });
+
+        if (this.endlessDirector?.loseLife()) {
+          this.finishLevel();
+          return;
+        }
 
         if (patient.assignedBedCell) {
           const bed = this.beds.find((b) => b.cell.col === patient.assignedBedCell?.col && b.cell.row === patient.assignedBedCell?.row);
@@ -1060,6 +1202,7 @@ export class GameScene extends Phaser.Scene {
       patienceRatio: p.patienceRatio,
       bedText: p.assignedBedCell ? `Cama (${p.assignedBedCell.col},${p.assignedBedCell.row})` : 'En espera',
       isSevere: p.isSevere,
+      steps: this.effectiveOrderCards ? getOrderSteps(p) : undefined,
     }));
     this.events.emit('hud:orders', { tickets });
 
@@ -1091,6 +1234,9 @@ export class GameScene extends Phaser.Scene {
       this.updateMovingStage(deltaSec, activePlayers);
     }
 
+    // 2e. Habilidades locas, Portales, Combo y Mods (Fases 12-14)
+    this.updateCrazyAndMods(deltaSec, activePlayers);
+
     // 3. Jugadores e interacción
     this.targetHighlights.clear();
     const inputFrames = new Map<string, import('../input/types').InputFrame>();
@@ -1109,7 +1255,25 @@ export class GameScene extends Phaser.Scene {
       const playerCell = worldToCell(player.x, player.y);
       const onWater = this.mapGrid[playerCell.row]?.[playerCell.col] === '~';
       const itemSpeed = player.carriedItem?.definition.isHeavy ? 0.7 : 1;
-      player.speedMultiplier = itemSpeed * (onWater ? WATER_SPEED_MULTIPLIER : 1);
+      const pState = this.playerPowerUps.get(slot.deviceId);
+      const rushSpeed = this.mutatorDirector?.active === 'rush_hour' ? CONFIG.crazy.mutator.rushSpeedMultiplier : 1;
+      player.speedMultiplier = itemSpeed * (onWater ? WATER_SPEED_MULTIPLIER : 1) * (pState?.getSpeedMultiplier() ?? 1) * rushSpeed;
+      if (pState?.isDashCooldownIgnored()) {
+        player.dashCooldown = 0;
+      }
+      if (frame.dashPressed && pState?.consumeSwap() && activePlayers.length > 0) {
+        const others = activePlayers.filter((o) => o !== player);
+        const target = others.sort((a, b) => Math.hypot(b.x - player.x, b.y - player.y) - Math.hypot(a.x - player.x, a.y - player.y))[0];
+        if (target) {
+          const ox = player.x;
+          const oy = player.y;
+          player.setPosition(target.x, target.y);
+          target.setPosition(ox, oy);
+          spawnConfetti(this, player.x, player.y, 10);
+          spawnConfetti(this, target.x, target.y, 10);
+          getSound(this)?.playDash();
+        }
+      }
       player.updatePlayer(frame, delta);
 
       const targetCell = getFacingCell(player);
@@ -1129,8 +1293,54 @@ export class GameScene extends Phaser.Scene {
       const isNearStretcher = this.stretcher.isAdjacentToWorld(player.x, player.y);
       const npcTarget = this.npcDirector?.findNpcInCell(targetCell);
 
+      // Lanzar ítems (T-83) si crazy.throw está activo
+      let threwThisFrame = false;
+      if (this.effectiveCrazy.throw && player.hasItem() && !isNearStretcher) {
+        if (frame.grab) {
+          this.grabHoldTimers.set(slot.deviceId, (this.grabHoldTimers.get(slot.deviceId) ?? 0) + deltaSec);
+        } else if (this.grabHoldTimers.has(slot.deviceId)) {
+          const held = this.grabHoldTimers.get(slot.deviceId) ?? 0;
+          this.grabHoldTimers.delete(slot.deviceId);
+          if (held >= CONFIG.crazy.throw.holdSec) {
+            const thrown = player.drop();
+            if (thrown) {
+              const spr = this.add.image(player.x, player.y - 10, thrown.textureKey).setDisplaySize(32, 32).setDepth(18);
+              const logic = new ThrownItem(
+                thrown,
+                slot.deviceId,
+                player.x,
+                player.y,
+                player.facing.x,
+                player.facing.y,
+                CONFIG.crazy.throw,
+              );
+              this.thrownItems.push({ logic, sprite: spr });
+              getSound(this)?.playDash();
+              threwThisFrame = true;
+            }
+          }
+        } else {
+          this.grabHoldTimers.delete(slot.deviceId);
+        }
+      }
+
+      // Recoger ítems del suelo con GRAB si manos vacías
+      if (frame.grabPressed && !player.hasItem() && !isNearStretcher) {
+        const fiIdx = this.floorItems.findIndex((fi) => Math.hypot(fi.sprite.x - player.x, fi.sprite.y - player.y) < 42);
+        if (fiIdx >= 0) {
+          const fi = this.floorItems[fiIdx]!;
+          if (player.pickUp(fi.item)) {
+            fi.sprite.destroy();
+            this.floorItems.splice(fiIdx, 1);
+            continue;
+          }
+        }
+      }
+
       // Enganche / desenganche de camilla con GRAB
-      if (frame.grabPressed && isNearStretcher && !player.hasItem()) {
+      if (threwThisFrame) {
+        // ya lanzado
+      } else if (frame.grabPressed && isNearStretcher && !player.hasItem()) {
         this.stretcher.toggleAttachPlayer(player);
       } else if (npcTarget) {
         if (frame.grabPressed) {
@@ -1162,7 +1372,9 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (frame.use) {
-          interactable.onUseHold?.(ctx, deltaSec);
+          const rushProc = this.mutatorDirector?.active === 'rush_hour' ? CONFIG.crazy.mutator.rushProcessMultiplier : 1;
+          const pMult = (pState?.getProcessMultiplier() ?? 1) * rushProc;
+          interactable.onUseHold?.(ctx, deltaSec * pMult);
         }
 
         if (frame.useReleased) {
@@ -1387,5 +1599,182 @@ export class GameScene extends Phaser.Scene {
       }
     }
     return this.parsedLevel.spawns[0] ?? origin;
+  }
+
+  private activatePowerUp(playerId: string, kind: PowerUpKind): void {
+    let ps = this.playerPowerUps.get(playerId);
+    if (!ps) {
+      ps = new PowerUpState(CONFIG.crazy.powerup);
+      this.playerPowerUps.set(playerId, ps);
+    }
+    ps.activate(kind);
+    const player = this.players.get(playerId);
+    const labels: Record<PowerUpKind, string> = {
+      turbo: '☕ ¡TURBO-CAFÉ!',
+      magnet: '🧲 ¡GUANTE IMÁN!',
+      fast_hands: '⚡ ¡MANOS RÁPIDAS!',
+      swap: '🌀 ¡PORTAL DE BOLSILLO (Dash)!',
+    };
+    if (player) {
+      spawnConfetti(this, player.x, player.y, 12);
+      spawnFloatingText(this, player.x, player.y, labels[kind], '#bb8fce');
+    }
+    getSound(this)?.playTriage();
+  }
+
+  private deliverItemFromTube(item: Item, destCell: GridPos): void {
+    const nearbyCounter = this.counters.find(
+      (c) => !c.hasItem() && Math.abs(c.cell.col - destCell.col) <= 1 && Math.abs(c.cell.row - destCell.row) <= 1,
+    );
+    if (nearbyCounter) {
+      nearbyCounter.placeItem(item);
+      const pos = cellToWorld(nearbyCounter.cell.col, nearbyCounter.cell.row);
+      spawnConfetti(this, pos.x, pos.y, 8);
+    } else {
+      this.spawnFloorItem(item, cellToWorld(destCell.col, destCell.row));
+    }
+    getSound(this)?.playDrop();
+  }
+
+  private spawnFloorItem(item: Item, pos: { x: number; y: number }): void {
+    const sprite = this.add.image(pos.x, pos.y, item.textureKey).setDisplaySize(30, 30).setDepth(5);
+    this.floorItems.push({ item, sprite });
+  }
+
+  private updateCrazyAndMods(deltaSec: number, activePlayers: readonly Player[]): void {
+    this.powerUpDispensers.forEach((d) => d.tick(deltaSec));
+    this.pneumaticTubes.forEach((t) => t.tick(deltaSec));
+    this.panicButtons.forEach((b) => b.tick(deltaSec));
+    this.playerPowerUps.forEach((ps) => ps.tick(deltaSec));
+
+    if (this.comboTracker) {
+      const prevMult = this.comboTracker.multiplier;
+      this.comboTracker.tick(deltaSec);
+      if (this.comboTracker.multiplier !== prevMult) {
+        this.events.emit('hud:combo', { multiplier: this.comboTracker.multiplier });
+      }
+    }
+
+    // Mutadores globales (T-85)
+    if (this.mutatorDirector) {
+      const res = this.mutatorDirector.update(deltaSec);
+      if (res.started === 'shift_swap' && activePlayers.length > 1) {
+        const coords = activePlayers.map((p) => ({ x: p.x, y: p.y }));
+        activePlayers.forEach((p, idx) => {
+          const next = coords[(idx + 1) % coords.length]!;
+          p.setPosition(next.x, next.y);
+          spawnConfetti(this, next.x, next.y, 10);
+        });
+        this.events.emit('hud:mutator', { text: '🔀 ¡CAMBIO DE TURNO!' });
+        this.time.delayedCall(2000, () => {
+          if (!this.mutatorDirector?.active) this.events.emit('hud:mutator', { text: null });
+        });
+      } else if (res.started === 'wax_floor') {
+        this.events.emit('hud:mutator', { text: '🛷 ¡SUELO ENCERADO!' });
+      } else if (res.started === 'rush_hour') {
+        this.events.emit('hud:mutator', { text: '🏃 ¡HORA PUNTA!' });
+      } else if (res.ended) {
+        this.events.emit('hud:mutator', { text: null });
+      }
+    }
+
+    // Ráfagas de viento (T-98)
+    if (this.windDirector) {
+      const wRes = this.windDirector.update(deltaSec);
+      if (this.windDirector.isWarning) {
+        this.events.emit('hud:mutator', { text: `🌬️ ¡VIENTO ${this.windDirector.currentDir.label} EN CAMINO!` });
+      } else if (this.windDirector.isBlowing) {
+        this.events.emit('hud:mutator', { text: `🌬️ ¡VIENTO ${this.windDirector.currentDir.label}!` });
+        const { fx, fy } = this.windDirector.getForceVector();
+        for (const p of activePlayers) {
+          p.x += fx * deltaSec;
+          p.y += fy * deltaSec;
+        }
+      } else if (wRes.gustEnded) {
+        this.events.emit('hud:mutator', { text: '🔄 ¡CINTAS INVERTIDAS!' });
+        this.time.delayedCall(1800, () => {
+          if (!this.windDirector?.isWarning && !this.windDirector?.isBlowing) {
+            this.events.emit('hud:mutator', { text: null });
+          }
+        });
+      }
+    }
+
+    // Portales O (T-89)
+    if (this.teleporterSystem) {
+      this.teleporterSystem.tick(deltaSec);
+      for (const p of activePlayers) {
+        const cell = worldToCell(p.x, p.y);
+        const dest = this.teleporterSystem.tryTeleport(p.slot.deviceId, cell);
+        if (dest) {
+          const pos = cellToWorld(dest.col, dest.row);
+          p.setPosition(pos.x, pos.y);
+          spawnConfetti(this, pos.x, pos.y, 8);
+          getSound(this)?.playDash();
+        }
+      }
+    }
+
+    // Ítems lanzados (T-83)
+    for (let i = this.thrownItems.length - 1; i >= 0; i--) {
+      const entry = this.thrownItems[i]!;
+      const res = entry.logic.step(deltaSec, {
+        isWallAt: (wx, wy) => {
+          const c = worldToCell(wx, wy);
+          const ch = this.mapGrid[c.row]?.[c.col];
+          return !ch || ch === '#' || ch === 'W';
+        },
+        isVoidAt: (wx, wy) => {
+          const c = worldToCell(wx, wy);
+          const ch = this.mapGrid[c.row]?.[c.col];
+          const onPlat = this.movingPlatforms.some((pl) => pl.logic.containsWorldPoint(wx, wy));
+          return this.effectiveMovingStage.platforms && ch === '_' && !onPlat;
+        },
+        findCatchablePlayerAt: (wx, wy, ownerId) => {
+          const p = activePlayers.find(
+            (pl) => pl.slot.deviceId !== ownerId && !pl.hasItem() && Math.hypot(pl.x - wx, pl.y - wy) < 30,
+          );
+          return p ? p.slot.deviceId : null;
+        },
+        findEmptyCounterAt: (wx, wy) => {
+          const c = worldToCell(wx, wy);
+          const k = getCellKey(c.col, c.row);
+          const counter = this.counters.find((cnt) => getCellKey(cnt.cell.col, cnt.cell.row) === k && !cnt.hasItem());
+          return counter ? k : null;
+        },
+        hitVisitanteAt: (wx, wy) => {
+          const v = this.npcDirector
+            ?.getActiveViews()
+            .find((nv) => nv.brain.kind === 'visitante' && Math.hypot(nv.sprite.x - wx, nv.sprite.y - wy) < 30);
+          if (v) {
+            v.handleDashHit();
+            return true;
+          }
+          return false;
+        },
+      });
+
+      entry.sprite.setPosition(entry.logic.x, entry.logic.y);
+      if (res.status === 'flying') continue;
+
+      if (res.status === 'caught') {
+        const catcher = this.players.get(res.playerId);
+        if (catcher?.pickUp(entry.logic.item)) {
+          const bonus = CONFIG.crazy.throw.catchBonus;
+          this.scoreTracker.addPoints(bonus);
+          const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
+          this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
+          spawnFloatingText(this, catcher.x, catcher.y, `¡Pase perfecto! +${bonus}`, '#2ec4b6');
+        }
+      } else if (res.status === 'placed') {
+        const counter = this.counters.find((cnt) => getCellKey(cnt.cell.col, cnt.cell.row) === res.counterKey);
+        counter?.placeItem(entry.logic.item);
+        getSound(this)?.playDrop();
+      } else if (res.status === 'landed') {
+        this.spawnFloorItem(entry.logic.item, { x: entry.logic.x, y: entry.logic.y });
+      }
+      entry.sprite.destroy();
+      this.thrownItems.splice(i, 1);
+    }
   }
 }

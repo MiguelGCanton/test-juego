@@ -2,6 +2,12 @@
 
 Formato: `fecha · autor · cambio`. Más reciente arriba.
 
+## 2026-12-21 · Antigravity (Rama `feature/party-game-complete` — Fases 12, 13 y 14 + Party Juice)
+- **Fase 12 (MEC-11):** Tarjetas de pedido paso a paso estilo Overcooked (`OrderSteps.ts`, `HudScene`, `PatientView`), lanzar ítems (`ThrownItem.ts`), máquina de cápsulas `Y` (`PowerUpDispenser.ts`, `PowerUpState.ts` — Turbo-Café, Guante Imán, Manos Rápidas, Portal de Bolsillo), mutadores globales (`MutatorDirector.ts`) y `nivel-7` ("Ala de Gravedad Cero", `theme: 'espacio'`).
+- **Fase 13 (MEC-12) + Party Juice:** Portales `O` (`TeleporterSystem.ts`), combo por altas seguidas (`ComboTracker.ts` + barra HUD), `PartyJuice.ts` (confeti, textos flotantes `+pts` / `¡Pase perfecto!`, sacudida de cámara) y `nivel-8` ("Caos Total: Turno Imposible", `theme: 'volcan'`).
+- **Fase 14 (MEC-13):** Modo Práctica, Turno Infinito (`EndlessDirector.ts`), Tubos neumáticos `V` (`PneumaticTube.ts`), Botón de Pánico `S` (`PanicButton.ts`), Ráfagas de viento e inversión de cintas (`WindDirector.ts`) y `nivel-10` ("Hospital Modded: Tubos y Viento", `40×10`, `theme: 'volcan'`).
+- 42 archivos de test (163 tests) pasando, `tsc --noEmit` y `vite build` limpios.
+
 ## 2026-11-28 · Antigravity (Fase 14 — diseño inspirado en mods de Overcooked/PlateUp)
 - Diseñada la **Fase 14 (MEC-13 · Mods de Turno, Tubos Neumáticos y Caos)** en `MECANICAS.md`, `TAREAS.md` (`T-93`…`T-99`), `CONFIGURACION.md` (`feature.mods.*` y `mods.*`), `NIVELES.md` (**Nivel 10 "Hospital Modded: Tubos y Viento"**, `40×10` con `theme: 'volcan'`) y `DECISIONES.md` (`DEC-043`, `DEC-044`).
 

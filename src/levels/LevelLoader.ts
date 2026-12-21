@@ -67,7 +67,7 @@ export function isInsideGrid(col: number, row: number, cols = GRID_COLS, rows = 
  * Caracteres que representan estaciones u obstáculos sólidos.
  */
 export const SOLID_STATION_CHARS = new Set([
-  'R', 'B', 'C', 'G', 'P', 'K', 'J', 'X', 'M', 'L', 'A', 'Q', 'N', 'F', 'U', 'H', 'Z'
+  'R', 'B', 'C', 'G', 'P', 'K', 'J', 'X', 'M', 'L', 'A', 'Q', 'N', 'F', 'U', 'H', 'Z', 'Y', 'V', 'S'
 ]);
 
 /**
@@ -75,7 +75,7 @@ export const SOLID_STATION_CHARS = new Set([
  */
 export const WALKABLE_CHARS = new Set([
   '.', '1', '2', '3', '4', 'D', 'E', 'T',
-  '>', '<', '^', 'v', '=', '_', '|',
+  '>', '<', '^', 'v', '=', '_', '|', 'O',
 ]);
 export const MAP_WALKABLE_CHARS = new Set([...WALKABLE_CHARS, '~']);
 
@@ -109,7 +109,7 @@ export function parseLayout(level: LevelData): ParsedLevel {
       } else if (char >= '1' && char <= '4') {
         spawns.push({ col: c, row: r, playerIndex: parseInt(char, 10) - 1 });
         floors.push(pos);
-      } else if (char === '.' || char === '~' || char === '>' || char === '<' || char === '^' || char === 'v' || char === '=' || char === '|') {
+      } else if (char === '.' || char === '~' || char === '>' || char === '<' || char === '^' || char === 'v' || char === '=' || char === '|' || char === 'O') {
         floors.push(pos);
         if (char === '~') waters.push(pos);
       } else if (char === '_') {

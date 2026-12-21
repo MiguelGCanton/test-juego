@@ -119,3 +119,16 @@
 - [x] **Cintas transportadoras, plataformas móviles y puertas automáticas (T-75, T-76, T-77, T-78)**: `ConveyorBelt.ts`, `MovingPlatform.ts` y `AutoGateDirector.ts` verificados en `MovingStage.test.ts` e integrados en `GameScene.ts` con respawn de foso `_`.
 - [x] **Nivel 6 "Pasillo Exprés" (T-79)**: `nivel-6` registrado en `LEVELS` y validado en `levels.test.ts`.
 - [ ] **Prueba manual en navegador (T-80)**: Jugar Nivel 6 con 1, 2 y 4 jugadores y combinaciones `?flags=none` / `?flags=movingStage,-movingStage.platforms` / `?flags=movingStage` antes de pasar `feature.moving-stage.enabled=true` en `application.properties`.
+
+## 8. Fase 12 — MEC-11: Tarjetas de Pedido y Habilidades Locas
+
+- [x] **Tarjetas de pedido paso a paso (T-80b)**: `OrderSteps.ts` (`OrderSteps.test.ts`), cadena `→` en `HudScene` y badge de siguiente paso en `PatientView`.
+- [x] **Lanzar ítems, Cápsulas `Y` y Mutadores (T-81…T-87)**: `ThrownItem.ts`, `PowerUpState.ts`, `PowerUpDispenser.ts` (`Y`), `MutatorDirector.ts` (`CrazyMechanics.test.ts`) y `nivel-7` ("Ala de Gravedad Cero", `theme: 'espacio'`) integrados en `GameScene`.
+
+## 9. Fase 13 — MEC-12: Portales `O`, Combo y Party Juice
+
+- [x] **Portales `O`, Combo y Party Juice (T-88…T-92)**: `TeleporterSystem.ts`, `ComboTracker.ts` (`Phase13And14.test.ts`), `PartyJuice.ts` (confeti, textos flotantes, sacudida de cámara) y `nivel-8` ("Caos Total: Turno Imposible", `theme: 'volcan'`).
+
+## 10. Fase 14 — MEC-13: Mods de Turno y Gadgets
+
+- [x] **Modos Práctica/Infinito, Tubos `V`, Botón `S` y Viento (T-93…T-99)**: `EndlessDirector.ts`, `PneumaticTube.ts`, `PanicButton.ts`, `WindDirector.ts` (`Phase13And14.test.ts`) y `nivel-10` ("Hospital Modded: Tubos y Viento", `40×10`, `theme: 'volcan'`).

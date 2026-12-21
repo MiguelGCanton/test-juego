@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, HUD_HEIGHT, SCENE_KEYS, UI_COLORS } from '../config/constants';
+import type { OrderStep } from '../patients/OrderSteps';
 
 export interface OrderTicketData {
   id: string;
@@ -7,6 +8,7 @@ export interface OrderTicketData {
   patienceRatio: number;
   bedText: string;
   isSevere: boolean;
+  steps?: readonly OrderStep[];
 }
 
 /**
@@ -20,6 +22,9 @@ export class HudScene extends Phaser.Scene {
   private starsText!: Phaser.GameObjects.Text;
   private ticketContainer!: Phaser.GameObjects.Container;
   private notificationText!: Phaser.GameObjects.Text;
+  private comboText!: Phaser.GameObjects.Text;
+  private modeText!: Phaser.GameObjects.Text;
+  private mutatorText!: Phaser.GameObjects.Text;
   private recipeBarContainer!: Phaser.GameObjects.Container;
 
   constructor() {
@@ -55,6 +60,29 @@ export class HudScene extends Phaser.Scene {
       fontSize: '20px',
       color: '#ffc857',
     }).setOrigin(0, 0.5);
+
+    this.comboText = this.add.text(GAME_WIDTH - 25, 24, '', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '18px',
+      color: '#ff5a5f',
+      fontStyle: 'bold',
+    }).setOrigin(1, 0.5);
+
+    this.modeText = this.add.text(25, 62, '', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '13px',
+      color: '#2ec4b6',
+      fontStyle: 'bold',
+    }).setOrigin(0, 0.5);
+
+    this.mutatorText = this.add.text(GAME_WIDTH / 2, HUD_HEIGHT + 46, '', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '16px',
+      color: '#ffc857',
+      backgroundColor: '#0e1726',
+      padding: { x: 10, y: 3 },
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setVisible(false);
 
     // 4. Contenedor para tickets de pedidos (centro)
     this.ticketContainer = this.add.container(170, 8);
@@ -96,6 +124,28 @@ export class HudScene extends Phaser.Scene {
 
       gameScene.events.on('hud:message', (data: { text: string; color?: string }) => {
         this.showMessage(data.text, data.color ?? '#e74c3c');
+      });
+
+      gameScene.events.on('hud:combo', (data: { multiplier: number }) => {
+        this.comboText.setText(data.multiplier > 1 ? `🔥 x${data.multiplier}` : '');
+      });
+
+      gameScene.events.on('hud:mode', (data: { practice?: boolean; endless?: boolean; lives?: number }) => {
+        if (data.practice) {
+          this.modeText.setText('MODO PRÁCTICA');
+        } else if (data.endless) {
+          this.modeText.setText(`INFINITO ${'❤️'.repeat(Math.max(0, data.lives ?? 0))}`);
+        } else {
+          this.modeText.setText('');
+        }
+      });
+
+      gameScene.events.on('hud:mutator', (data: { text: string | null }) => {
+        if (data.text) {
+          this.mutatorText.setText(data.text).setVisible(true);
+        } else {
+          this.mutatorText.setVisible(false);
+        }
       });
     }
   }
@@ -157,14 +207,44 @@ export class HudScene extends Phaser.Scene {
       });
       card.add(title);
 
-      // Estado cama
-      const bed = this.add.text(8, 23, ticket.bedText, {
-        fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
-        fontSize: '11px',
-        color: ticket.bedText.includes('Cama') ? '#2ec4b6' : '#f39c12',
-        fontStyle: 'bold',
-      });
-      card.add(bed);
+      // Estado cama o pasos estilo Overcooked (T-80b)
+      if (ticket.steps && ticket.steps.length > 0) {
+        let sx = 6;
+        ticket.steps.forEach((step, idx) => {
+          const color =
+            step.status === 'done'
+              ? '#2ecc71'
+              : step.status === 'current'
+                ? '#ffc857'
+                : '#7f8c8d';
+          const text = step.status === 'done' ? `✔${step.label}` : step.label;
+          const stTxt = this.add.text(sx, 23, text, {
+            fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+            fontSize: '10px',
+            color,
+            fontStyle: step.status === 'current' ? 'bold' : 'normal',
+          });
+          card.add(stTxt);
+          sx += stTxt.width + 2;
+          if (idx < ticket.steps!.length - 1) {
+            const arrow = this.add.text(sx, 23, '→', {
+              fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+              fontSize: '10px',
+              color: '#8aa0bf',
+            });
+            card.add(arrow);
+            sx += arrow.width + 2;
+          }
+        });
+      } else {
+        const bed = this.add.text(8, 23, ticket.bedText, {
+          fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+          fontSize: '11px',
+          color: ticket.bedText.includes('Cama') ? '#2ec4b6' : '#f39c12',
+          fontStyle: 'bold',
+        });
+        card.add(bed);
+      }
 
       // Barra de paciencia del ticket
       const bar = this.add.graphics();

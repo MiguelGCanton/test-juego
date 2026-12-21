@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getOrderSteps } from './OrderSteps';
 import type { Patient } from './Patient';
 import { cellToWorld } from '../levels/LevelLoader';
 
@@ -11,11 +12,14 @@ export class PatientView extends Phaser.GameObjects.Container {
   private readonly patienceBar: Phaser.GameObjects.Graphics;
   private readonly stretcherIcon: Phaser.GameObjects.Image;
   private readonly ailmentLabel: Phaser.GameObjects.Text;
+  private readonly nextStepBadge: Phaser.GameObjects.Text;
+  private readonly showOrderSteps: boolean;
   private isWalking = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, patient: Patient) {
+  constructor(scene: Phaser.Scene, x: number, y: number, patient: Patient, showOrderSteps = false) {
     super(scene, x, y);
     this.patient = patient;
+    this.showOrderSteps = showOrderSteps;
 
     // 1. Sprite base según severidad
     const texKey = patient.isSevere ? 'patient-grave' : 'patient-leve';
@@ -41,6 +45,15 @@ export class PatientView extends Phaser.GameObjects.Container {
       strokeThickness: 2,
     }).setOrigin(0.5);
     this.add(this.ailmentLabel);
+
+    this.nextStepBadge = scene.add.text(0, -38, '', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '11px',
+      color: '#ffc857',
+      backgroundColor: '#0e1726',
+      padding: { x: 4, y: 1 },
+    }).setOrigin(0.5).setVisible(false);
+    this.add(this.nextStepBadge);
 
     scene.add.existing(this);
     this.setDepth(8);
@@ -83,6 +96,15 @@ export class PatientView extends Phaser.GameObjects.Container {
 
     // 2. Icono de camilla para pacientes graves triados
     this.stretcherIcon.setVisible(this.patient.isSevere && this.patient.state === 'Triado');
+
+    if (this.showOrderSteps) {
+      const current = getOrderSteps(this.patient).find((s) => s.status === 'current');
+      if (current) {
+        this.nextStepBadge.setText(`▶ ${current.label}`).setVisible(true);
+      } else {
+        this.nextStepBadge.setVisible(false);
+      }
+    }
 
     // 3. Movimiento autónomo para pacientes leves tras ser triados
     if (
