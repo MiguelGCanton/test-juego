@@ -91,7 +91,7 @@ export function canUnloadPatientToBed(
   bed: Bed
 ): boolean {
   if (!stretcherPatient) return false;
-  return bed.isClean;
+  return bed.isClean || bed.patient === stretcherPatient;
 }
 
 /**

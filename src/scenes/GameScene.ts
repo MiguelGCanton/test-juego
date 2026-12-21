@@ -1422,16 +1422,24 @@ export class GameScene extends Phaser.Scene {
             }
           }
         } else {
-          // Camilla ocupada: buscar cama limpia adyacente para transferir
+          // Camilla ocupada: buscar cama limpia o asignada al mismo paciente para transferir
+          const stretcherPatient = this.stretcher.patient;
           const adjacentBed = this.beds.find(
-            (b) => this.stretcher.isAdjacentToCell(b.cell) && b.isClean
+            (b) =>
+              this.stretcher.isAdjacentToCell(b.cell) &&
+              (b.isClean || b.patient === stretcherPatient)
           );
-          if (adjacentBed) {
+          if (adjacentBed && stretcherPatient) {
             const completed = this.stretcher.transferTimer.advance(deltaSec);
             this.stretcher.renderTransferProgress(this.stretcher.transferTimer.progress);
             if (completed) {
               this.stretcher.transferTimer.reset();
               this.stretcher.clearTransferProgress();
+              // Si tenía otra cama reservada distinta, liberarla limpia
+              const prevBed = this.beds.find(
+                (b) => b !== adjacentBed && b.patient === stretcherPatient
+              );
+              prevBed?.releasePatient(false);
               this.stretcher.unloadToBed(adjacentBed);
               this.events.emit('hud:message', {
                 text: `¡Paciente transferido a cama (${adjacentBed.cell.col}, ${adjacentBed.cell.row})!`,

@@ -58,8 +58,14 @@ export class Bed implements Interactable, VisualStateProvider {
   }
 
   public assignPatient(patient: Patient): boolean {
+    if (this.patient === patient) {
+      patient.assignedBedCell = this.cell;
+      this.state = 'ocupada';
+      return true;
+    }
     if (!this.isClean) return false;
     this.patient = patient;
+    patient.assignedBedCell = this.cell;
     this.state = 'ocupada';
     this.treatmentTimer.reset();
     return true;

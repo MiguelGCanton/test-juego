@@ -65,7 +65,7 @@ export class PatientView extends Phaser.GameObjects.Container {
     this.add(this.nextStepBadge);
 
     scene.add.existing(this);
-    this.setDepth(8);
+    this.setDepth(9);
   }
 
   public updateView(): void {
@@ -75,7 +75,11 @@ export class PatientView extends Phaser.GameObjects.Container {
     }
     this.setVisible(true);
 
-    if (this.patient.state === 'EnCama' && this.patient.assignedBedCell && !this.isWalking) {
+    if (
+      (this.patient.state === 'EnCama' || this.patient.state === 'EnTratamiento') &&
+      this.patient.assignedBedCell &&
+      !this.isWalking
+    ) {
       const pos = cellToWorld(this.patient.assignedBedCell.col, this.patient.assignedBedCell.row);
       this.setPosition(pos.x, pos.y);
     }
