@@ -16,13 +16,22 @@ export class PatientView extends Phaser.GameObjects.Container {
   private readonly showOrderSteps: boolean;
   private isWalking = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, patient: Patient, showOrderSteps = false) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    patient: Patient,
+    showOrderSteps = false,
+    isAlien = false
+  ) {
     super(scene, x, y);
     this.patient = patient;
     this.showOrderSteps = showOrderSteps;
 
-    // 1. Sprite base según severidad
-    const texKey = patient.isSevere ? 'patient-grave' : 'patient-leve';
+    // 1. Sprite base según severidad y tema (humano o alien)
+    const texKey = isAlien
+      ? (patient.isSevere ? 'patient-alien-grave' : 'patient-alien-leve')
+      : (patient.isSevere ? 'patient-grave' : 'patient-leve');
     this.sprite = scene.add.sprite(0, 0, scene.textures.exists(texKey) ? texKey : 'floor');
     this.add(this.sprite);
 

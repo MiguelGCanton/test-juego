@@ -88,7 +88,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // Icono flotante de ítem transportado
     this.carriedIcon = scene.add.image(x, y - 24, 'item-gasas')
-      .setScale(0.85)
+      .setDisplaySize(34, 34)
       .setDepth(13)
       .setVisible(false);
     this.freshnessBadge = new FreshnessBadge(scene, undefined, 15);

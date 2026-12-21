@@ -1,7 +1,29 @@
 import Phaser from 'phaser';
 import { TILE_SIZE, PLAYER_COLORS } from '../config/constants';
 import type { LevelTheme } from '../levels/types';
-import { drawItemArtwork, drawStationArtwork } from './IconArt';
+import {
+  drawDoctorCanvas,
+  drawItemCanvas,
+  drawNpcCanvas,
+  drawPatientCanvas,
+  drawStationCanvas,
+  drawStretcherCanvas,
+} from './SpriteArt';
+
+function createCanvasTex(
+  scene: Phaser.Scene,
+  key: string,
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void
+): void {
+  if (scene.textures.exists(key)) return;
+  const canvasTex = scene.textures.createCanvas(key, w, h);
+  if (!canvasTex) return;
+  const ctx = canvasTex.getContext();
+  draw(ctx);
+  canvasTex.refresh();
+}
 
 export interface ThemePalette {
   background: number;
@@ -161,30 +183,27 @@ export const ITEM_COLORS: Record<string, number> = {
  * Garantiza que existan en this.textures tras ejecutarse en PreloadScene.
  */
 export function generatePlaceholderTextures(scene: Phaser.Scene): void {
-  // 1. Texturas de suelo, paredes y estaciones (64x64)
+  // 1. Texturas de suelo, paredes y estaciones (64x64 ilustradas)
   for (const [key, conf] of Object.entries(STATION_COLORS)) {
     if (scene.textures.exists(key)) continue;
 
+    if (key.startsWith('station-')) {
+      const ch = key.slice('station-'.length);
+      createCanvasTex(scene, key, TILE_SIZE, TILE_SIZE, (ctx) => {
+        drawStationCanvas(ctx, TILE_SIZE, ch, conf.bg, conf.border);
+      });
+      continue;
+    }
+
     const g = scene.make.graphics({ x: 0, y: 0 });
-    // Fondo
     g.fillStyle(conf.bg, 1);
     g.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-
-    // Borde
     g.lineStyle(key === 'floor' ? 1 : 2, conf.border, 1);
     g.strokeRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-
-    // Detalle decorativo interior + pictograma descriptivo para estaciones
-    if (key.startsWith('station-')) {
-      g.lineStyle(1, conf.border, 0.6);
-      g.strokeRect(6, 6, TILE_SIZE - 12, TILE_SIZE - 12);
-      const ch = key.slice('station-'.length);
-      if (ch.length === 1) drawStationArtwork(g, ch);
-    } else if (key === 'wall') {
+    if (key === 'wall') {
       g.lineStyle(1, 0x1b263b, 1);
       g.strokeRect(4, 4, TILE_SIZE - 8, TILE_SIZE - 8);
     }
-
     g.generateTexture(key, TILE_SIZE, TILE_SIZE);
     g.destroy();
   }
@@ -193,31 +212,16 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
   for (const [key, conf] of Object.entries(STATION_VARIANT_DEFINITIONS)) {
     if (scene.textures.exists(key)) continue;
 
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(conf.bg, 1);
-    g.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-
-    g.lineStyle(2, conf.border, 1);
-    g.strokeRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-
-    if (conf.innerBorder) {
-      g.lineStyle(1, conf.innerBorder, 0.8);
-      g.strokeRect(5, 5, TILE_SIZE - 10, TILE_SIZE - 10);
-    }
-
-    if (conf.stripe) {
-      g.lineStyle(1, 0xffffff, 0.25);
-      g.lineBetween(10, TILE_SIZE - 10, TILE_SIZE - 10, 10);
-      g.lineBetween(18, TILE_SIZE - 10, TILE_SIZE - 10, 18);
-    }
-
     const parts = key.split('-');
-    if (parts[0] === 'station' && parts[1] && parts[1].length === 1) {
-      drawStationArtwork(g, parts[1]);
-    }
-
-    g.generateTexture(key, TILE_SIZE, TILE_SIZE);
-    g.destroy();
+    const ch = parts[0] === 'station' && parts[1] ? parts[1] : '';
+    const variant = parts.slice(2).join('-');
+    createCanvasTex(scene, key, TILE_SIZE, TILE_SIZE, (ctx) => {
+      drawStationCanvas(ctx, TILE_SIZE, ch, conf.bg, conf.border, {
+        innerBorder: conf.innerBorder,
+        stripe: conf.stripe,
+        variant,
+      });
+    });
   }
 
   // 1c. Texturas desaturadas/deshabilitadas para estaciones (station-*-disabled) (T-41)
@@ -226,82 +230,42 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
     const disabledKey = `${key}-disabled`;
     if (scene.textures.exists(disabledKey)) continue;
 
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0x232931, 1);
-    g.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-
-    g.lineStyle(2, 0x393e46, 1);
-    g.strokeRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-
-    g.lineStyle(1, 0x2e353d, 0.6);
-    g.strokeRect(6, 6, TILE_SIZE - 12, TILE_SIZE - 12);
-
-    g.generateTexture(disabledKey, TILE_SIZE, TILE_SIZE);
-    g.destroy();
+    const ch = key.slice('station-'.length);
+    createCanvasTex(scene, disabledKey, TILE_SIZE, TILE_SIZE, (ctx) => {
+      drawStationCanvas(ctx, TILE_SIZE, ch, 0x232931, 0x393e46);
+    });
   }
 
-  // 2. Texturas de iconos de ítems (36x36 ilustrados para describir cada objeto)
-  const itemSize = 36;
+  // 2. Texturas de iconos de ítems (48x48 ilustrados para describir cada objeto)
+  const itemSize = 48;
   for (const key of Object.keys(ITEM_COLORS)) {
-    if (scene.textures.exists(key)) continue;
-
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    drawItemArtwork(g, key, itemSize);
-    g.generateTexture(key, itemSize, itemSize);
-    g.destroy();
+    createCanvasTex(scene, key, itemSize, itemSize, (ctx) => {
+      drawItemCanvas(ctx, key, itemSize);
+    });
   }
 
-  // 3. Texturas para jugadores P1..P4
-  const playerSize = 44;
+  // 3. Texturas de personajes médicos P1..P4 (48x48)
+  const charSize = 48;
   PLAYER_COLORS.forEach((color, idx) => {
     const key = `player-${idx + 1}`;
-    if (scene.textures.exists(key)) return;
-
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(color, 1);
-    g.fillCircle(playerSize / 2, playerSize / 2, playerSize / 2 - 2);
-
-    // Borde blanco
-    g.lineStyle(3, 0xffffff, 1);
-    g.strokeCircle(playerSize / 2, playerSize / 2, playerSize / 2 - 2);
-
-    // Indicador frontal (pequeño punto/cono arriba)
-    g.fillStyle(0xffffff, 1);
-    g.fillCircle(playerSize / 2, 8, 4);
-
-    g.generateTexture(key, playerSize, playerSize);
-    g.destroy();
+    createCanvasTex(scene, key, charSize, charSize, (ctx) => {
+      drawDoctorCanvas(ctx, charSize, color, idx);
+    });
   });
 
-  // 4. Texturas para pacientes (leves y graves)
-  const patientSize = 40;
-  if (!scene.textures.exists('patient-leve')) {
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0x3498db, 1);
-    g.fillCircle(patientSize / 2, patientSize / 2, patientSize / 2 - 2);
-    g.lineStyle(2, 0xffffff, 1);
-    g.strokeCircle(patientSize / 2, patientSize / 2, patientSize / 2 - 2);
-    // Cruz médica blanca
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(patientSize / 2 - 2, 8, 4, patientSize - 16);
-    g.fillRect(8, patientSize / 2 - 2, patientSize - 16, 4);
-    g.generateTexture('patient-leve', patientSize, patientSize);
-    g.destroy();
-  }
-
-  if (!scene.textures.exists('patient-grave')) {
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0xe74c3c, 1);
-    g.fillCircle(patientSize / 2, patientSize / 2, patientSize / 2 - 2);
-    g.lineStyle(2, 0xffffff, 1);
-    g.strokeCircle(patientSize / 2, patientSize / 2, patientSize / 2 - 2);
-    // Cruz médica blanca
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(patientSize / 2 - 2, 8, 4, patientSize - 16);
-    g.fillRect(8, patientSize / 2 - 2, patientSize - 16, 4);
-    g.generateTexture('patient-grave', patientSize, patientSize);
-    g.destroy();
-  }
+  // 4. Texturas para pacientes humanos y aliens (leves y graves) (48x48)
+  createCanvasTex(scene, 'patient-leve', charSize, charSize, (ctx) => {
+    drawPatientCanvas(ctx, charSize, false, false);
+  });
+  createCanvasTex(scene, 'patient-grave', charSize, charSize, (ctx) => {
+    drawPatientCanvas(ctx, charSize, true, false);
+  });
+  createCanvasTex(scene, 'patient-alien-leve', charSize, charSize, (ctx) => {
+    drawPatientCanvas(ctx, charSize, false, true);
+  });
+  createCanvasTex(scene, 'patient-alien-grave', charSize, charSize, (ctx) => {
+    drawPatientCanvas(ctx, charSize, true, true);
+  });
 
   if (!scene.textures.exists('icon-stretcher')) {
     const g = scene.make.graphics({ x: 0, y: 0 });
@@ -314,32 +278,9 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
   }
 
   // 5. Textura completa para camilla 2x1 (112x50)
-  if (!scene.textures.exists('stretcher-body')) {
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    // Marco metálico exterior
-    g.fillStyle(0x546e7a, 1);
-    g.fillRoundedRect(2, 2, 108, 46, 6);
-    g.lineStyle(2, 0xb0bec5, 1);
-    g.strokeRoundedRect(2, 2, 108, 46, 6);
-
-    // Colchón médico turquesa
-    g.fillStyle(0x1abc9c, 1);
-    g.fillRoundedRect(8, 8, 96, 34, 4);
-
-    // Almohada blanca a la izquierda
-    g.fillStyle(0xffffff, 1);
-    g.fillRoundedRect(12, 12, 20, 26, 3);
-
-    // Ruedas / esquinas oscuras
-    g.fillStyle(0x263238, 1);
-    g.fillCircle(6, 6, 3);
-    g.fillCircle(106, 6, 3);
-    g.fillCircle(6, 44, 3);
-    g.fillCircle(106, 44, 3);
-
-    g.generateTexture('stretcher-body', 112, 50);
-    g.destroy();
-  }
+  createCanvasTex(scene, 'stretcher-body', 112, 50, (ctx) => {
+    drawStretcherCanvas(ctx, 112, 50);
+  });
 
   // 6. Textura para charco de derrame (48x32)
   if (!scene.textures.exists('spill-puddle')) {
@@ -352,30 +293,13 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
     g.destroy();
   }
 
-  // 7. Texturas para NPCs torpes (Fase 9, MEC-08)
-  if (!scene.textures.exists('npc-becario')) {
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0x27ae60, 1);
-    g.fillCircle(21, 21, 19);
-    g.lineStyle(3, 0xffffff, 1);
-    g.strokeCircle(21, 21, 19);
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(15, 16, 12, 16);
-    g.generateTexture('npc-becario', 42, 42);
-    g.destroy();
-  }
-
-  if (!scene.textures.exists('npc-visitante')) {
-    const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0x7f8c8d, 1);
-    g.fillCircle(21, 21, 19);
-    g.lineStyle(3, 0xd0d7de, 1);
-    g.strokeCircle(21, 21, 19);
-    g.fillStyle(0x6f4e37, 1);
-    g.fillRect(26, 14, 8, 10);
-    g.generateTexture('npc-visitante', 42, 42);
-    g.destroy();
-  }
+  // 7. Texturas ilustradas para NPCs torpes (Fase 9, MEC-08)
+  createCanvasTex(scene, 'npc-becario', charSize, charSize, (ctx) => {
+    drawNpcCanvas(ctx, charSize, 'becario');
+  });
+  createCanvasTex(scene, 'npc-visitante', charSize, charSize, (ctx) => {
+    drawNpcCanvas(ctx, charSize, 'visitante');
+  });
 
   // 8. Texturas de escenario móvil (Fase 11, MEC-10)
   const conveyorDirs: { key: string; angle: number }[] = [

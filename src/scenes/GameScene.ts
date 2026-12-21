@@ -327,12 +327,14 @@ export class GameScene extends Phaser.Scene {
       stSprite.setDepth(1);
       stSprite.refreshBody();
 
-      this.add.text(x, y, st.char, {
+      this.add.text(x + 21, y + 21, st.char, {
         fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
-        fontSize: '20px',
+        fontSize: '11px',
         color: '#ffffff',
         fontStyle: 'bold',
-      }).setOrigin(0.5).setDepth(2);
+        backgroundColor: '#0e1726',
+        padding: { x: 2, y: 0 },
+      }).setOrigin(0.5).setDepth(2).setAlpha(0.85);
 
       const key = getCellKey(st.col, st.row);
 
@@ -526,7 +528,7 @@ export class GameScene extends Phaser.Scene {
     // 8. Spawn de Camilla (MEC-03 / T-21)
     const stSpawn = this.parsedLevel.stretcherSpawns[0] ?? { col: 4, row: 8 };
     const stWorld = cellToWorld(stSpawn.col, stSpawn.row);
-    this.stretcher = new Stretcher(this, stWorld.x, stWorld.y);
+    this.stretcher = new Stretcher(this, stWorld.x, stWorld.y, theme === 'espacio');
 
     this.physics.add.collider(this.stretcher, this.obstacles);
     this.players.forEach((player) => {
@@ -1173,7 +1175,8 @@ export class GameScene extends Phaser.Scene {
     if (newPatient && this.parsedLevel.doors.length > 0) {
       const doorCell = this.parsedLevel.doors[0]!;
       const { x, y } = cellToWorld(doorCell.col, doorCell.row);
-      const view = new PatientView(this, x, y, newPatient, this.effectiveOrderCards);
+      const isAlien = this.parsedLevel.data.theme === 'espacio';
+      const view = new PatientView(this, x, y, newPatient, this.effectiveOrderCards, isAlien);
       this.patientViews.set(newPatient.id, view);
     }
 
@@ -1444,13 +1447,42 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 4. Actualización física y arrastre de la camilla cooperativa (T-21)
+    const p1 = Array.from(this.players.values()).find((p) => p.slot.index === 0);
+    if (p1 && this.stretcher.isAttached(p1)) {
+      const orientLabel = this.stretcher.orientation === 'horizontal' ? 'Horizontal' : 'Vertical';
+      activeHint = `Camilla (${orientLabel}) · [Espacio/B] Rotar · [E] Soltar · [F] Cargar/Descargar`;
+    }
     this.hintText.setText(activeHint).setVisible(activeHint.length > 0);
     this.stretcher.updateStretcher(
       inputFrames,
       this.players,
       getRoster(this).players.length,
-      deltaSec
+      deltaSec,
+      (halfW, halfH) => this.canStretcherFit(halfW, halfH)
     );
+  }
+
+  private canStretcherFit(halfW: number, halfH: number): boolean {
+    const sx = this.stretcher.x;
+    const sy = this.stretcher.y;
+    const margin = 4;
+    const left = sx - halfW + margin;
+    const right = sx + halfW - margin;
+    const top = sy - halfH + margin;
+    const bottom = sy + halfH - margin;
+    const worldRight = this.physics.world.bounds.right || GAME_WIDTH;
+    if (left < 0 || right > worldRight || top < HUD_HEIGHT || bottom > GAME_HEIGHT) {
+      return false;
+    }
+    const children = this.obstacles.getChildren() as Phaser.Physics.Arcade.Sprite[];
+    for (const obs of children) {
+      if (!obs.active || !obs.body) continue;
+      const b = obs.body as Phaser.Physics.Arcade.StaticBody;
+      if (right > b.left && left < b.right && bottom > b.top && top < b.bottom) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private finishLevel(): void {
