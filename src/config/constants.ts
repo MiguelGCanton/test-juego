@@ -95,6 +95,7 @@ export const SCENE_KEYS = {
   Hud: 'HudScene',
   Results: 'ResultsScene',
   Options: 'OptionsScene',
+  HowToPlay: 'HowToPlayScene',
 } as const;
 
 /** Claves del registry global (this.game.registry). */

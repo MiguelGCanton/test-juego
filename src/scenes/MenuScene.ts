@@ -14,6 +14,7 @@ export class MenuScene extends Phaser.Scene {
     addText(this, GAME_WIDTH / 2, 310, 'Party game cooperativo de hospital', 28, UI_COLORS.textMuted);
     addText(this, GAME_WIDTH / 2, GAME_HEIGHT - 200, 'Pulsa AGARRAR (E / . / A) para empezar', 30);
     addText(this, GAME_WIDTH / 2, GAME_HEIGHT - 140, 'Pulsa USAR (Q / , / X) para Opciones', 22, UI_COLORS.textMuted);
+    addText(this, GAME_WIDTH / 2, GAME_HEIGHT - 95, 'Pulsa DASH (Espacio / M / B) para Guía Visual e Instrucciones', 22, UI_COLORS.textAccent);
   }
 
   update(): void {
@@ -25,6 +26,9 @@ export class MenuScene extends Phaser.Scene {
     } else if (input.getDevices().some((d) => input.read(d.id).usePressed)) {
       getSound(this)?.playMenuSelect();
       this.scene.start(SCENE_KEYS.Options);
+    } else if (input.getDevices().some((d) => input.read(d.id).dashPressed)) {
+      getSound(this)?.playMenuSelect();
+      this.scene.start(SCENE_KEYS.HowToPlay);
     }
   }
 }

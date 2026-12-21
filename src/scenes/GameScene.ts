@@ -43,6 +43,7 @@ import { ScoreTracker } from '../core/Scoring';
 import { CONFIG } from '../config/AppConfig';
 import { ComboTracker } from '../core/ComboTracker';
 import { EndlessDirector } from '../core/EndlessDirector';
+import { getInteractHint } from '../core/InteractHint';
 import { shakeCamera, spawnConfetti, spawnFloatingText } from '../core/PartyJuice';
 import { MutatorDirector } from '../events/MutatorDirector';
 import { WindDirector } from '../events/WindDirector';
@@ -131,6 +132,7 @@ export class GameScene extends Phaser.Scene {
   private disconnectBannerText!: Phaser.GameObjects.Text;
   private tutorialContainer!: Phaser.GameObjects.Container;
   private tutorialText!: Phaser.GameObjects.Text;
+  private hintText!: Phaser.GameObjects.Text;
   private unsubDisconnect?: () => void;
 
   constructor() {
@@ -602,6 +604,19 @@ export class GameScene extends Phaser.Scene {
 
     // 12. Crear overlay de pausa y desconexión (T-20, T-31)
     this.createPauseOverlay();
+    this.hintText = this.add
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 56, '', {
+        fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+        fontSize: '15px',
+        color: '#ffc857',
+        backgroundColor: '#0e1726',
+        padding: { x: 12, y: 4 },
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(24)
+      .setScrollFactor(0)
+      .setVisible(false);
 
     // Listener de desconexión de mandos (T-31)
     const input = getInput(this);
@@ -1239,6 +1254,7 @@ export class GameScene extends Phaser.Scene {
 
     // 3. Jugadores e interacción
     this.targetHighlights.clear();
+    let activeHint = '';
     const inputFrames = new Map<string, import('../input/types').InputFrame>();
 
     for (const slot of getRoster(this).players) {
@@ -1286,6 +1302,9 @@ export class GameScene extends Phaser.Scene {
         const can = interactable.canInteract ? interactable.canInteract({ player, cell: targetCell }) : true;
         // T-46: El contorno resaltado pasa de cian a gris cuando canInteract es falso
         strokeColor = can ? 0x2ec4b6 : 0x7f8c8d;
+        if (slot.index === 0 && !activeHint) {
+          activeHint = getInteractHint(interactable, player);
+        }
       }
       this.targetHighlights.lineStyle(2, strokeColor, 0.6);
       this.targetHighlights.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -1425,6 +1444,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 4. Actualización física y arrastre de la camilla cooperativa (T-21)
+    this.hintText.setText(activeHint).setVisible(activeHint.length > 0);
     this.stretcher.updateStretcher(
       inputFrames,
       this.players,

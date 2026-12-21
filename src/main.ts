@@ -9,6 +9,7 @@ import { LevelSelectScene } from './scenes/LevelSelectScene';
 import { LobbyScene } from './scenes/LobbyScene';
 import { MenuScene } from './scenes/MenuScene';
 import { OptionsScene } from './scenes/OptionsScene';
+import { HowToPlayScene } from './scenes/HowToPlayScene';
 import { PreloadScene } from './scenes/PreloadScene';
 import { ResultsScene } from './scenes/ResultsScene';
 
@@ -21,5 +22,5 @@ new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 }, debug: CONFIG?.debug.physics ?? false } },
   input: { gamepad: false, keyboard: false },
-  scene: [BootScene, PreloadScene, MenuScene, OptionsScene, LobbyScene, LevelSelectScene, GameScene, HudScene, ResultsScene],
+  scene: [BootScene, PreloadScene, MenuScene, OptionsScene, HowToPlayScene, LobbyScene, LevelSelectScene, GameScene, HudScene, ResultsScene],
 });

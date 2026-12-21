@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TILE_SIZE, PLAYER_COLORS } from '../config/constants';
 import type { LevelTheme } from '../levels/types';
+import { drawItemArtwork, drawStationArtwork } from './IconArt';
 
 export interface ThemePalette {
   background: number;
@@ -173,10 +174,12 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
     g.lineStyle(key === 'floor' ? 1 : 2, conf.border, 1);
     g.strokeRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
 
-    // Detalle decorativo interior para estaciones
+    // Detalle decorativo interior + pictograma descriptivo para estaciones
     if (key.startsWith('station-')) {
       g.lineStyle(1, conf.border, 0.6);
       g.strokeRect(6, 6, TILE_SIZE - 12, TILE_SIZE - 12);
+      const ch = key.slice('station-'.length);
+      if (ch.length === 1) drawStationArtwork(g, ch);
     } else if (key === 'wall') {
       g.lineStyle(1, 0x1b263b, 1);
       g.strokeRect(4, 4, TILE_SIZE - 8, TILE_SIZE - 8);
@@ -208,6 +211,11 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
       g.lineBetween(18, TILE_SIZE - 10, TILE_SIZE - 10, 18);
     }
 
+    const parts = key.split('-');
+    if (parts[0] === 'station' && parts[1] && parts[1].length === 1) {
+      drawStationArtwork(g, parts[1]);
+    }
+
     g.generateTexture(key, TILE_SIZE, TILE_SIZE);
     g.destroy();
   }
@@ -232,21 +240,13 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
     g.destroy();
   }
 
-  // 2. Texturas de iconos de ítems (28x28 para llevar sobre la cabeza)
-  const itemSize = 28;
-  for (const [key, color] of Object.entries(ITEM_COLORS)) {
+  // 2. Texturas de iconos de ítems (36x36 ilustrados para describir cada objeto)
+  const itemSize = 36;
+  for (const key of Object.keys(ITEM_COLORS)) {
     if (scene.textures.exists(key)) continue;
 
     const g = scene.make.graphics({ x: 0, y: 0 });
-    g.fillStyle(0x0e1726, 0.85);
-    g.fillCircle(itemSize / 2, itemSize / 2, itemSize / 2);
-
-    g.fillStyle(color, 1);
-    g.fillCircle(itemSize / 2, itemSize / 2, itemSize / 2 - 3);
-
-    g.lineStyle(2, 0xffffff, 0.9);
-    g.strokeCircle(itemSize / 2, itemSize / 2, itemSize / 2 - 3);
-
+    drawItemArtwork(g, key, itemSize);
     g.generateTexture(key, itemSize, itemSize);
     g.destroy();
   }
