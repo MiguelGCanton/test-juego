@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { TILE_SIZE, PLAYER_COLORS } from '../config/constants';
 import type { LevelTheme } from '../levels/types';
 import {
+  drawCorpseCanvas,
   drawDoctorCanvas,
   drawItemCanvas,
   drawNpcCanvas,
@@ -116,6 +117,7 @@ export const STATION_COLORS: Record<string, { bg: number; border: number; label:
   'station-N': { bg: 0x34495e, border: 0x85929e, label: 'N' }, // Anestesia
   'station-F': { bg: 0xe74c3c, border: 0xf1948a, label: 'F' }, // Desfibrilador
   'station-U': { bg: 0xf39c12, border: 0xf7dc6f, label: 'U' }, // Cuadro eléctrico
+  'station-W': { bg: 0x641e16, border: 0xff5722, label: 'W' }, // Crematorio / Esclusa espacial
 };
 
 export const STATION_VARIANT_DEFINITIONS: Record<string, { bg: number; border: number; innerBorder?: number; stripe?: boolean }> = {
@@ -161,6 +163,11 @@ export const STATION_VARIANT_DEFINITIONS: Record<string, { bg: number; border: n
   'station-V': { bg: 0x1b4f72, border: 0x5dade2, innerBorder: 0xaed6f1 },
   'station-S': { bg: 0x922b21, border: 0xff5a5f, innerBorder: 0xffffff },
   'station-S-cooldown': { bg: 0x424949, border: 0x7f8c8d, innerBorder: 0x2c3e50 },
+  // Crematorio / Esclusa espacial / Fosa de lava W (Modo Survivors)
+  'station-W-crematorium': { bg: 0x641e16, border: 0xff5722, innerBorder: 0xffab00 },
+  'station-W-airlock': { bg: 0x0b192e, border: 0x00e5ff, innerBorder: 0xffffff },
+  'station-W-lava': { bg: 0x7b241c, border: 0xff5722, innerBorder: 0xffeb3b },
+  'station-W-activa': { bg: 0xd35400, border: 0xffeb3b, innerBorder: 0xffffff, stripe: true },
 };
 
 export const ITEM_COLORS: Record<string, number> = {
@@ -265,6 +272,12 @@ export function generatePlaceholderTextures(scene: Phaser.Scene): void {
   });
   createCanvasTex(scene, 'patient-alien-grave', charSize, charSize, (ctx) => {
     drawPatientCanvas(ctx, charSize, true, true);
+  });
+  createCanvasTex(scene, 'corpse-human', charSize, charSize, (ctx) => {
+    drawCorpseCanvas(ctx, charSize, false);
+  });
+  createCanvasTex(scene, 'corpse-alien', charSize, charSize, (ctx) => {
+    drawCorpseCanvas(ctx, charSize, true);
   });
 
   if (!scene.textures.exists('icon-stretcher')) {

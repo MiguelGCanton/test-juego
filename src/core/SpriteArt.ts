@@ -1288,7 +1288,143 @@ export function drawStationCanvas(
       ctx.setLineDash([]);
       break;
     }
+    case 'W': {
+      const mode = options?.variant ?? 'crematorium';
+      if (mode === 'airlock') {
+        // Ventana / Esclusa al Espacio con estrellas y marco de peligro
+        roundRectPath(ctx, 8, 8, size - 16, size - 16, 8);
+        ctx.fillStyle = '#040714';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#00e5ff';
+        ctx.stroke();
+        // Estrellas en el espacio exterior
+        ctx.fillStyle = '#ffffff';
+        for (const [sx, sy, r] of [
+          [18, 18, 1.8],
+          [44, 22, 1.4],
+          [26, 42, 1.5],
+          [46, 44, 2.0],
+          [34, 16, 1.2],
+        ] as const) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Planeta pequeño
+        ctx.fillStyle = '#9b59b6';
+        ctx.beginPath();
+        ctx.arc(c, c, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#f1c40f';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(c, c, 12, 3.5, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (mode === 'lava') {
+        // Fosa de lava ardiente
+        roundRectPath(ctx, 8, 8, size - 16, size - 16, 8);
+        ctx.fillStyle = '#d84315';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ffab00';
+        ctx.stroke();
+        ctx.fillStyle = '#ffeb3b';
+        ctx.beginPath();
+        ctx.arc(24, 26, 6, 0, Math.PI * 2);
+        ctx.arc(40, 38, 7, 0, Math.PI * 2);
+        ctx.arc(36, 22, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Crematorio / Horno incinerador con llamas
+        roundRectPath(ctx, 9, 9, size - 18, size - 18, 6);
+        ctx.fillStyle = '#1c2833';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = mode === 'activa' ? '#ffeb3b' : '#ff5722';
+        ctx.stroke();
+        // Llama exterior naranja
+        ctx.fillStyle = '#ff5722';
+        ctx.beginPath();
+        ctx.moveTo(c, 15);
+        ctx.quadraticCurveTo(46, 30, 40, 48);
+        ctx.lineTo(24, 48);
+        ctx.quadraticCurveTo(18, 30, c, 15);
+        ctx.closePath();
+        ctx.fill();
+        // Llama interior amarilla
+        ctx.fillStyle = '#ffeb3b';
+        ctx.beginPath();
+        ctx.moveTo(c, 24);
+        ctx.quadraticCurveTo(38, 35, 35, 48);
+        ctx.lineTo(29, 48);
+        ctx.quadraticCurveTo(26, 35, c, 24);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
     default:
       break;
   }
+}
+
+/**
+ * Dibuja un cadáver cómico persistente (humano o alien) con ojos X_X y aureola dorada.
+ */
+export function drawCorpseCanvas(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  isAlien: boolean
+): void {
+  const c = size / 2;
+  ctx.clearRect(0, 0, size, size);
+
+  // Sombra plana en el suelo
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.beginPath();
+  ctx.ellipse(c, c + 12, 18, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cuerpo tumbado horizontal (sábana/bata grisácea)
+  roundRectPath(ctx, c - 17, c - 1, 34, 15, 7);
+  ctx.fillStyle = isAlien ? '#4a6b5b' : '#95a5a6';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Cabeza pálida a la izquierda
+  ctx.beginPath();
+  ctx.arc(c - 10, c + 3, 9.5, 0, Math.PI * 2);
+  ctx.fillStyle = isAlien ? '#82cc99' : '#d5d8dc';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  // Ojos X_X cómicos
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  for (const ex of [-13.2, -6.8]) {
+    ctx.beginPath();
+    ctx.moveTo(c + ex - 2, c + 0.5);
+    ctx.lineTo(c + ex + 2, c + 4.5);
+    ctx.moveTo(c + ex + 2, c + 0.5);
+    ctx.lineTo(c + ex - 2, c + 4.5);
+    ctx.stroke();
+  }
+
+  // Lengüita rosada cómica
+  ctx.fillStyle = '#ff7675';
+  ctx.beginPath();
+  ctx.arc(c - 8.5, c + 8.5, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Aureola dorada flotando arriba
+  ctx.strokeStyle = '#ffd700';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.ellipse(c - 10, c - 11, 7.5, 2.8, 0, 0, Math.PI * 2);
+  ctx.stroke();
 }

@@ -55,6 +55,15 @@ import { PneumaticTube } from '../world/PneumaticTube';
 import { PowerUpDispenser } from '../world/PowerUpDispenser';
 import { TeleporterSystem } from '../world/TeleporterSystem';
 import { MapPhaseDirector, type MapPhaseEvent } from '../world/MapPhaseDirector';
+import {
+  DisposalStation,
+  getDisposalLabel,
+  getDisposalModeForTheme,
+  type DisposalMode,
+} from '../world/DisposalStation';
+import { CorpseManager } from '../survivors/Corpse';
+import { SurvivorProgression } from '../survivors/SurvivorProgression';
+import { getUpgradeById, type UpgradeId } from '../survivors/UpgradeCatalog';
 
 /**
  * ESCENA DE JUEGO.
@@ -133,6 +142,14 @@ export class GameScene extends Phaser.Scene {
   private tutorialContainer!: Phaser.GameObjects.Container;
   private tutorialText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
+
+  // Modo Vampire Survivors: progresión, mejoras y cadáveres persistentes
+  private survivorProgression = new SurvivorProgression(35);
+  private corpseManager = new CorpseManager();
+  private corpseViews = new Map<string, { sprite: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }>();
+  private disposalStations: DisposalStation[] = [];
+  private isUpgradeDraftOpen = false;
+  private currentTheme: LevelTheme = 'hospital';
   private unsubDisconnect?: () => void;
 
   constructor() {
@@ -176,12 +193,22 @@ export class GameScene extends Phaser.Scene {
     this.endlessDirector = null;
     this.windDirector = null;
     this.patientViews.clear();
+    this.corpseViews.forEach((v) => {
+      v.sprite.destroy();
+      v.label.destroy();
+    });
+    this.corpseViews.clear();
+    this.corpseManager = new CorpseManager();
+    this.survivorProgression = new SurvivorProgression(35);
+    this.disposalStations = [];
+    this.isUpgradeDraftOpen = false;
     this.scoreTracker.reset();
     this.isLevelFinished = false;
     this.isPaused = false;
 
     const levelData = getLevelById(this.levelId) ?? LEVEL_1;
     const theme: LevelTheme = levelData.theme ?? 'hospital';
+    this.currentTheme = theme;
     this.cameras.main.setBackgroundColor(THEME_PALETTES[theme].background);
     this.parsedLevel = parseLayout(levelData);
     this.mapGrid = this.parsedLevel.grid.map((row) => [...row]);
@@ -487,6 +514,31 @@ export class GameScene extends Phaser.Scene {
         this.stationViews.set(key, view);
       }
     }
+
+    // 4b. Estación de desecho de cadáveres 'W' (Crematorio / Ventana al Espacio / Fosa de Lava)
+    this.installDisposalStationIfMissing(theme, levelCols);
+
+    // 4c. Escuchar elección de mejora desde HudScene
+    this.events.off('survivor:upgrade-picked');
+    this.events.on('survivor:upgrade-picked', (data: { id: UpgradeId }) => {
+      const nextRank = this.survivorProgression.applyUpgrade(data.id);
+      const def = getUpgradeById(data.id);
+      getSound(this)?.playDischarge();
+      const p1 = Array.from(this.players.values())[0];
+      if (p1 && def) {
+        spawnConfetti(this, p1.x, p1.y, 24);
+        spawnFloatingText(this, p1.x, p1.y - 24, `${def.emoji} ${def.name} NV.${nextRank}!`, '#ffc857');
+      }
+      this.events.emit('hud:message', {
+        text: def ? `${def.emoji} ¡${def.name} NV.${nextRank} activado!` : '¡Mejora activada!',
+        color: '#ffc857',
+      });
+      if (this.survivorProgression.pendingDrafts > 0) {
+        this.openUpgradeDraft();
+      } else {
+        this.isUpgradeDraftOpen = false;
+      }
+    });
 
     // 5. Puertas 'D' y salidas 'E'
     for (const door of this.parsedLevel.doors) {
@@ -936,6 +988,7 @@ export class GameScene extends Phaser.Scene {
       spawnConfetti(this, view.x, view.y, 18);
       spawnFloatingText(this, view.x, view.y, `+${totalPoints}`, '#2ecc71');
     }
+    this.grantSurvivorXp(patient.isSevere ? 95 : 60);
     if (view && this.parsedLevel.exits.length > 0) {
       const exitPos = cellToWorld(this.parsedLevel.exits[0]!.col, this.parsedLevel.exits[0]!.row);
       view.walkToExit(exitPos, () => {
@@ -952,9 +1005,50 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     if (this.isLevelFinished) return;
 
+    if (this.isUpgradeDraftOpen) {
+      this.players.forEach((p) => {
+        const b = p.body as Phaser.Physics.Arcade.Body | undefined;
+        b?.setVelocity(0, 0);
+      });
+      const sb = this.stretcher?.body as Phaser.Physics.Arcade.Body | undefined;
+      sb?.setVelocity(0, 0);
+      return;
+    }
+
     const deltaSec = delta / 1000;
     const input = getInput(this);
     input.update();
+
+    // Progresión estilo Vampire Survivors (XP, mejoras periódicas, auto-desfibrilador)
+    const survTick = this.survivorProgression.tick(deltaSec);
+    if (survTick.triggerAutoHeal) {
+      const pct = this.survivorProgression.getAutoHealPercent();
+      for (const bed of this.beds) {
+        if (bed.patient && (bed.patient.state === 'EnCama' || bed.patient.state === 'EnTratamiento')) {
+          bed.patient.currentPatienceSec = Math.min(
+            bed.patient.maxPatienceSec,
+            bed.patient.currentPatienceSec + bed.patient.maxPatienceSec * pct
+          );
+          const pos = cellToWorld(bed.cell.col, bed.cell.row);
+          spawnFloatingText(this, pos.x, pos.y - 24, '⚡ +Paciencia', '#ffc857');
+        }
+      }
+    }
+    if (survTick.triggerTimedDraft && !this.isUpgradeDraftOpen) {
+      this.openUpgradeDraft();
+      return;
+    }
+    this.corpseManager.tick(deltaSec);
+    this.disposalStations.forEach((d) => d.update(deltaSec));
+    const snap = this.survivorProgression.getSnapshot();
+    this.events.emit('hud:survivor', {
+      level: snap.level,
+      xp: snap.xp,
+      xpToNext: snap.xpToNext,
+      nextDraftInSec: snap.nextDraftInSec,
+      corpsesOnFloor: this.corpseManager.getUncarriedCount(),
+      maxCorpseCarry: snap.maxCorpseCarry,
+    });
 
     // Actualizar autoclaves (MEC-04 / T-25)
     this.autoclaves.forEach((a) => a.update(deltaSec));
@@ -1170,7 +1264,9 @@ export class GameScene extends Phaser.Scene {
     // 2. Generación y actualización de pacientes
     const freezePatience =
       this.effectiveMods.practice || this.panicButtons.some((b) => b.activeFreezeSec > 0);
-    const spawnerDt = freezePatience ? 0 : deltaSec;
+    const spawnerDt = freezePatience
+      ? 0
+      : deltaSec * this.survivorProgression.getPatienceDrainMultiplier();
     const newPatient = this.spawner.update(spawnerDt);
     if (newPatient && this.parsedLevel.doors.length > 0) {
       const doorCell = this.parsedLevel.doors[0]!;
@@ -1188,6 +1284,18 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (patient.state === 'Perdido') {
+        // Mejora Pócima de Lázaro: probabilidad de revivir automáticamente
+        if (Math.random() < this.survivorProgression.getReviveChance()) {
+          patient.state = patient.assignedBedCell ? 'EnCama' : 'Esperando';
+          patient.currentPatienceSec = patient.maxPatienceSec * 0.45;
+          if (view) {
+            spawnFloatingText(this, view.x, view.y - 24, '🧪 ¡REVIVIDO!', '#2ecc71');
+            spawnConfetti(this, view.x, view.y, 12);
+          }
+          this.events.emit('hud:message', { text: '🧪 ¡Pócima de Lázaro salvó a un paciente!', color: '#2ecc71' });
+          continue;
+        }
+
         this.scoreTracker.addPatientLost();
         this.comboTracker?.reset();
         if (this.comboTracker) this.events.emit('hud:combo', { multiplier: 1 });
@@ -1195,17 +1303,35 @@ export class GameScene extends Phaser.Scene {
         const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
         getSound(this)?.playPatientLost();
         this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
-        this.events.emit('hud:message', { text: '¡Paciente perdido! -50 pts', color: '#e74c3c' });
+        const disposalName = getDisposalLabel(getDisposalModeForTheme(this.currentTheme));
+        this.events.emit('hud:message', {
+          text: `💀 ¡Paciente fallecido! Recógelo [E] y llévalo a ${disposalName}`,
+          color: '#e74c3c',
+        });
 
         if (this.endlessDirector?.loseLife()) {
           this.finishLevel();
           return;
         }
 
+        const corpsePos = view
+          ? { x: view.x, y: view.y }
+          : patient.assignedBedCell
+            ? cellToWorld(patient.assignedBedCell.col, patient.assignedBedCell.row)
+            : cellToWorld(this.parsedLevel.doors[0]?.col ?? 1, this.parsedLevel.doors[0]?.row ?? 1);
+
         if (patient.assignedBedCell) {
           const bed = this.beds.find((b) => b.cell.col === patient.assignedBedCell?.col && b.cell.row === patient.assignedBedCell?.row);
-          bed?.releasePatient(false);
+          bed?.releasePatient(true);
         }
+
+        this.spawnPersistentCorpse(
+          corpsePos.x,
+          corpsePos.y,
+          patient.ailment.name,
+          this.currentTheme === 'espacio',
+          patient.assignedBedCell
+        );
 
         view?.destroy();
         this.patientViews.delete(patient.id);
@@ -1236,6 +1362,13 @@ export class GameScene extends Phaser.Scene {
         const bed = this.beds.find((b) => b.cell.col === lost.assignedBedCell?.col && b.cell.row === lost.assignedBedCell?.row);
         bed?.releasePatient(false);
       }
+      this.spawnPersistentCorpse(
+        this.stretcher.x,
+        this.stretcher.y,
+        lost.ailment.name,
+        this.currentTheme === 'espacio',
+        null
+      );
 
       const view = this.patientViews.get(lost.id);
       view?.destroy();
@@ -1276,7 +1409,28 @@ export class GameScene extends Phaser.Scene {
       const itemSpeed = player.carriedItem?.definition.isHeavy ? 0.7 : 1;
       const pState = this.playerPowerUps.get(slot.deviceId);
       const rushSpeed = this.mutatorDirector?.active === 'rush_hour' ? CONFIG.crazy.mutator.rushSpeedMultiplier : 1;
-      player.speedMultiplier = itemSpeed * (onWater ? WATER_SPEED_MULTIPLIER : 1) * (pState?.getSpeedMultiplier() ?? 1) * rushSpeed;
+      player.speedMultiplier =
+        itemSpeed *
+        (onWater ? WATER_SPEED_MULTIPLIER : 1) *
+        (pState?.getSpeedMultiplier() ?? 1) *
+        rushSpeed *
+        this.survivorProgression.getSpeedMultiplier();
+      if (this.survivorProgression.isSlipImmune() && player.slipTimer > 0) {
+        player.slipTimer = 0;
+      }
+      // Imán de suministros (Vampire Survivors): atrae ítems del suelo hacia el jugador
+      const magnetRadius = this.survivorProgression.getMagnetRadius();
+      if (magnetRadius > 0 && !player.hasItem()) {
+        for (const fi of this.floorItems) {
+          const dx = player.x - fi.sprite.x;
+          const dy = player.y - fi.sprite.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 8 && dist <= magnetRadius) {
+            fi.sprite.x += (dx / dist) * 260 * deltaSec;
+            fi.sprite.y += (dy / dist) * 260 * deltaSec;
+          }
+        }
+      }
       if (pState?.isDashCooldownIgnored()) {
         player.dashCooldown = 0;
       }
@@ -1346,6 +1500,25 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
+      // Recoger cadáveres persistentes (apilables según mejora Carretilla de Cadáveres)
+      const isFacingDisposal = (interactable as { type?: string } | undefined)?.type === 'W';
+      if (frame.grabPressed && !isFacingDisposal && !player.hasItem() && !isNearStretcher) {
+        const picked = this.corpseManager.pickUpNear(
+          slot.deviceId,
+          player.x,
+          player.y,
+          this.survivorProgression.getMaxCorpseCarry(),
+          76
+        );
+        if (picked) {
+          getSound(this)?.playPickup();
+          const count = this.corpseManager.getCarriedCount(slot.deviceId);
+          const cap = this.survivorProgression.getMaxCorpseCarry();
+          spawnFloatingText(this, player.x, player.y - 30, `💀 x${count}/${cap}`, '#ff5a5f');
+          continue;
+        }
+      }
+
       // Recoger ítems del suelo con GRAB si manos vacías
       if (frame.grabPressed && !player.hasItem() && !isNearStretcher) {
         const fiIdx = this.floorItems.findIndex((fi) => Math.hypot(fi.sprite.x - player.x, fi.sprite.y - player.y) < 42);
@@ -1395,7 +1568,16 @@ export class GameScene extends Phaser.Scene {
 
         if (frame.use) {
           const rushProc = this.mutatorDirector?.active === 'rush_hour' ? CONFIG.crazy.mutator.rushProcessMultiplier : 1;
-          const pMult = (pState?.getProcessMultiplier() ?? 1) * rushProc;
+          const itype = (interactable as { type?: string }).type ?? '';
+          const cleanMult =
+            itype === 'spill' || (itype === 'B' && (interactable as { isDirty?: boolean }).isDirty)
+              ? this.survivorProgression.getCleanSpeedMultiplier()
+              : 1;
+          const pMult =
+            (pState?.getProcessMultiplier() ?? 1) *
+            rushProc *
+            this.survivorProgression.getCraftSpeedMultiplier() *
+            cleanMult;
           interactable.onUseHold?.(ctx, deltaSec * pMult);
         }
 
@@ -1455,10 +1637,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 4. Actualización física y arrastre de la camilla cooperativa (T-21)
+    this.syncCorpseViews();
     const p1 = Array.from(this.players.values()).find((p) => p.slot.index === 0);
-    if (p1 && this.stretcher.isAttached(p1)) {
-      const orientLabel = this.stretcher.orientation === 'horizontal' ? 'Horizontal' : 'Vertical';
-      activeHint = `Camilla (${orientLabel}) · [Espacio/B] Rotar · [E] Soltar · [F] Cargar/Descargar`;
+    if (p1) {
+      const carriedCorpses = this.corpseManager.getCarriedCount(p1.slot.deviceId);
+      if (carriedCorpses > 0) {
+        const disposalName = getDisposalLabel(getDisposalModeForTheme(this.currentTheme));
+        activeHint = `💀 Llevando ${carriedCorpses}/${this.survivorProgression.getMaxCorpseCarry()} cadáver(es) · llévalo a ${disposalName} [W] y pulsa [E]`;
+      } else if (this.stretcher.isAttached(p1)) {
+        const orientLabel = this.stretcher.orientation === 'horizontal' ? 'Horizontal' : 'Vertical';
+        activeHint = `Camilla (${orientLabel}) · [Espacio/B] Rotar · [E] Soltar · [F] Cargar/Descargar`;
+      }
     }
     this.hintText.setText(activeHint).setVisible(activeHint.length > 0);
     this.stretcher.updateStretcher(
@@ -1468,6 +1657,202 @@ export class GameScene extends Phaser.Scene {
       deltaSec,
       (halfW, halfH) => this.canStretcherFit(halfW, halfH)
     );
+  }
+
+  private installDisposalStationIfMissing(theme: LevelTheme, levelCols: number): void {
+    const mode = getDisposalModeForTheme(theme);
+    // Buscar una pared en la fila 0 cuya celda inferior (fila 1) sea transitable
+    let chosenCol = -1;
+    for (let c = levelCols - 2; c >= 1; c--) {
+      const topChar = this.mapGrid[0]?.[c];
+      const belowChar = this.mapGrid[1]?.[c];
+      if (topChar === '#' && belowChar && belowChar !== '#' && belowChar !== '_') {
+        chosenCol = c;
+        break;
+      }
+    }
+    if (chosenCol < 0) return;
+
+    const cell: GridPos = { col: chosenCol, row: 0 };
+    const key = getCellKey(cell.col, cell.row);
+    const oldWall = this.mapWallSprites.get(key);
+    if (oldWall) {
+      this.obstacles.remove(oldWall, true, true);
+      this.mapWallSprites.delete(key);
+    }
+
+    const { x, y } = cellToWorld(cell.col, cell.row);
+    const texKey = `station-W-${mode}`;
+    const spr = this.obstacles.create(
+      x,
+      y,
+      this.textures.exists(texKey) ? texKey : 'station-W'
+    ) as Phaser.Physics.Arcade.Sprite;
+    spr.setDepth(1);
+    spr.refreshBody();
+
+    this.add.text(x + 21, y + 21, 'W', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '11px',
+      color: '#ffffff',
+      fontStyle: 'bold',
+      backgroundColor: '#0e1726',
+      padding: { x: 2, y: 0 },
+    }).setOrigin(0.5).setDepth(2).setAlpha(0.85);
+
+    const tagText = mode === 'airlock' ? '🚀 ESPACIO' : mode === 'lava' ? '🌋 LAVA' : '🔥 CREMAR';
+    this.add.text(x, y - 22, tagText, {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '10px',
+      color: '#ffc857',
+      backgroundColor: '#0e1726',
+      padding: { x: 3, y: 1 },
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(3);
+
+    const station = new DisposalStation(
+      cell,
+      mode,
+      (deviceId) => this.corpseManager.getCarriedCount(deviceId),
+      (deviceId, stCell, stMode) => this.handleDisposeCorpses(deviceId, stCell, stMode)
+    );
+    this.disposalStations.push(station);
+    this.interactables.set(key, station);
+    this.stationViews.set(key, new StationView(this, station, spr, 'station-W'));
+  }
+
+  private grantSurvivorXp(baseXp: number): void {
+    const leveledUp = this.survivorProgression.addXp(baseXp);
+    if (leveledUp && !this.isUpgradeDraftOpen) {
+      this.openUpgradeDraft();
+    }
+  }
+
+  private openUpgradeDraft(): void {
+    const choices = this.survivorProgression.rollChoices(3);
+    if (choices.length === 0) {
+      this.survivorProgression.pendingDrafts = 0;
+      this.isUpgradeDraftOpen = false;
+      return;
+    }
+    this.isUpgradeDraftOpen = true;
+    const snap = this.survivorProgression.getSnapshot();
+    this.events.emit('hud:upgrade-draft', {
+      level: snap.level,
+      choices,
+      ranks: snap.ranks,
+    });
+  }
+
+  private spawnPersistentCorpse(
+    x: number,
+    y: number,
+    ailmentName: string,
+    isAlien: boolean,
+    bedCell: GridPos | null
+  ): void {
+    const corpse = this.corpseManager.spawn(x, y, ailmentName, isAlien, bedCell);
+    const tex = isAlien ? 'corpse-alien' : 'corpse-human';
+    const sprite = this.add
+      .image(x, y, this.textures.exists(tex) ? tex : 'patient-grave')
+      .setDepth(9.5);
+    const label = this.add
+      .text(x, y - 24, '💀 [E]', {
+        fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+        fontSize: '11px',
+        color: '#ff5a5f',
+        backgroundColor: '#0e1726',
+        padding: { x: 3, y: 1 },
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(14);
+    this.corpseViews.set(corpse.id, { sprite, label });
+  }
+
+  private syncCorpseViews(): void {
+    const stackCounters = new Map<string, number>();
+    for (const corpse of this.corpseManager.getAll()) {
+      const view = this.corpseViews.get(corpse.id);
+      if (!view) continue;
+      if (corpse.carriedByDeviceId) {
+        const player = this.players.get(corpse.carriedByDeviceId);
+        if (player) {
+          const stackIdx = stackCounters.get(corpse.carriedByDeviceId) ?? 0;
+          stackCounters.set(corpse.carriedByDeviceId, stackIdx + 1);
+          const cy = player.y - 24 - stackIdx * 12;
+          corpse.x = player.x;
+          corpse.y = cy;
+          view.sprite.setPosition(player.x, cy).setDepth(14 + stackIdx);
+          view.label.setVisible(false);
+        }
+      } else {
+        view.sprite.setPosition(corpse.x, corpse.y).setDepth(9.5);
+        view.label.setPosition(corpse.x, corpse.y - 24).setVisible(true);
+      }
+    }
+  }
+
+  private handleDisposeCorpses(deviceId: string, cell: GridPos, mode: DisposalMode): number {
+    const disposed = this.corpseManager.disposeCarried(deviceId);
+    if (disposed.length === 0) return 0;
+
+    const stPos = cellToWorld(cell.col, cell.row);
+    const bonus = this.survivorProgression.getDisposalBonus();
+    const totalPts = disposed.length * (50 + bonus.points);
+    const totalXp = disposed.length * (45 + bonus.xp);
+
+    this.scoreTracker.addPoints(totalPts);
+    const stars = this.scoreTracker.getStars(this.parsedLevel.data.stars);
+    this.events.emit('hud:score', { score: this.scoreTracker.score, stars });
+    getSound(this)?.playDischarge();
+    shakeCamera(this, 0.004, 140);
+
+    const msg =
+      mode === 'airlock'
+        ? `🚀 ¡${disposed.length} al espacio! +${totalPts} pts`
+        : mode === 'lava'
+          ? `🌋 ¡${disposed.length} a la lava! +${totalPts} pts`
+          : `🔥 ¡${disposed.length} cremado(s)! +${totalPts} pts`;
+    spawnFloatingText(this, stPos.x, stPos.y + 18, msg, '#ffc857');
+    spawnConfetti(this, stPos.x, stPos.y, 16);
+    this.events.emit('hud:message', { text: msg, color: '#ffc857' });
+
+    for (const c of disposed) {
+      const view = this.corpseViews.get(c.id);
+      this.corpseViews.delete(c.id);
+      if (view) {
+        view.label.destroy();
+        if (mode === 'airlock') {
+          this.tweens.add({
+            targets: view.sprite,
+            x: stPos.x + (Math.random() - 0.5) * 60,
+            y: stPos.y - 130,
+            angle: 720,
+            scale: 0.1,
+            alpha: 0,
+            duration: 750,
+            ease: 'Cubic.easeIn',
+            onComplete: () => view.sprite.destroy(),
+          });
+        } else {
+          view.sprite.setTint(0xff5722);
+          this.tweens.add({
+            targets: view.sprite,
+            x: stPos.x,
+            y: stPos.y,
+            scale: 0.15,
+            alpha: 0,
+            duration: 420,
+            ease: 'Quad.easeIn',
+            onComplete: () => view.sprite.destroy(),
+          });
+        }
+      }
+    }
+
+    this.grantSurvivorXp(totalXp);
+    return disposed.length;
   }
 
   private canStretcherFit(halfW: number, halfH: number): boolean {

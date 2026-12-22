@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, HUD_HEIGHT, SCENE_KEYS, UI_COLORS } from '../config/constants';
 import type { OrderStep } from '../patients/OrderSteps';
+import type { UpgradeDefinition, UpgradeId } from '../survivors/UpgradeCatalog';
+import { UpgradeOverlay } from '../survivors/UpgradeOverlay';
 
 export interface OrderTicketData {
   id: string;
@@ -25,6 +27,9 @@ export class HudScene extends Phaser.Scene {
   private comboText!: Phaser.GameObjects.Text;
   private modeText!: Phaser.GameObjects.Text;
   private mutatorText!: Phaser.GameObjects.Text;
+  private xpBarGraphics!: Phaser.GameObjects.Graphics;
+  private survivorStatusText!: Phaser.GameObjects.Text;
+  private upgradeOverlay!: UpgradeOverlay;
   private recipeBarContainer!: Phaser.GameObjects.Container;
 
   constructor() {
@@ -74,6 +79,20 @@ export class HudScene extends Phaser.Scene {
       color: '#2ec4b6',
       fontStyle: 'bold',
     }).setOrigin(0, 0.5);
+
+    // Barra de XP estilo Vampire Survivors en el borde superior (0..7 px)
+    this.xpBarGraphics = this.add.graphics().setDepth(30);
+    this.survivorStatusText = this.add.text(GAME_WIDTH - 25, 58, '⭐ NV.1 · ⬆ 35s · 💀 0', {
+      fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
+      fontSize: '14px',
+      color: '#85c1e9',
+      fontStyle: 'bold',
+    }).setOrigin(1, 0.5).setDepth(30);
+
+    this.upgradeOverlay = new UpgradeOverlay(this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.upgradeOverlay.close();
+    });
 
     this.mutatorText = this.add.text(GAME_WIDTH / 2, HUD_HEIGHT + 46, '', {
       fontFamily: '"Fredoka", "Trebuchet MS", sans-serif',
@@ -147,6 +166,47 @@ export class HudScene extends Phaser.Scene {
           this.mutatorText.setVisible(false);
         }
       });
+
+      gameScene.events.on(
+        'hud:survivor',
+        (data: {
+          level: number;
+          xp: number;
+          xpToNext: number;
+          nextDraftInSec: number;
+          corpsesOnFloor: number;
+          maxCorpseCarry: number;
+        }) => {
+          const ratio = Math.max(0, Math.min(1, data.xp / Math.max(1, data.xpToNext)));
+          this.xpBarGraphics.clear();
+          this.xpBarGraphics.fillStyle(0x0b1320, 0.9);
+          this.xpBarGraphics.fillRect(0, 0, GAME_WIDTH, 7);
+          this.xpBarGraphics.fillStyle(0x3498db, 1);
+          this.xpBarGraphics.fillRect(0, 0, GAME_WIDTH * ratio, 7);
+          this.xpBarGraphics.fillStyle(0x85c1e9, 0.9);
+          this.xpBarGraphics.fillRect(0, 0, GAME_WIDTH * ratio, 2);
+
+          const skullColor = data.corpsesOnFloor > 0 ? '#ff5a5f' : '#85c1e9';
+          this.survivorStatusText
+            .setColor(skullColor)
+            .setText(
+              `⭐ NV.${data.level} · ⬆ ${data.nextDraftInSec}s · 💀 ${data.corpsesOnFloor} (cap ${data.maxCorpseCarry})`
+            );
+        }
+      );
+
+      gameScene.events.on(
+        'hud:upgrade-draft',
+        (data: {
+          level: number;
+          choices: UpgradeDefinition[];
+          ranks: Record<string, number>;
+        }) => {
+          this.upgradeOverlay.show(data.level, data.choices, data.ranks, (pickedId: UpgradeId) => {
+            gameScene.events.emit('survivor:upgrade-picked', { id: pickedId });
+          });
+        }
+      );
     }
   }
 

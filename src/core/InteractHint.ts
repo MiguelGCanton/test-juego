@@ -78,6 +78,8 @@ export function getInteractHint(interactable: Interactable, player: HintPlayerLi
       return 'Tubo Neumático · AGARRAR para enviar ítem a la otra sala';
     case 'S':
       return 'Botón de Pánico · mantén USAR para congelar paciencia y NPCs';
+    case 'W':
+      return 'Crematorio / Esclusa · AGARRAR o USAR para desechar cadáveres apilados';
     case 'spill':
       return carried === 'mopa'
         ? 'Charco · mantén USAR para fregar con Mopa'
