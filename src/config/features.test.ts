@@ -19,7 +19,7 @@ function createFakeStorage(): StorageLike {
 
 describe('features', () => {
   it('aplica jerarquía padre ∧ hijo', () => {
-    const cfg = loadConfig({ base: basePropertiesText });
+    const cfg = loadConfig({ base: basePropertiesText, profile: 'feature.npcs.enabled=false' });
     const flags = extractFeatureFlags(cfg.raw);
     expect(isEnabled(flags, 'npcs')).toBe(false);
     expect(isEnabled(flags, 'npcs.becario')).toBe(false);
